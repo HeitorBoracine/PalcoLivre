@@ -18,12 +18,17 @@ function Install-Tool($name, $url, $exe) {
     $dest = Join-Path $tools $name
     if (Test-Path (Join-Path $dest $exe)) { return }
     Say "Baixando $name..."
-    $zip = Join-Path $tools "$name.zip"
+    $zip = Join-Path $tools ("$name" + [IO.Path]::GetExtension($url))
     $extract = Join-Path $tools "$name.extract"
     New-Item -ItemType Directory -Path $tools -Force | Out-Null
     Remove-Item $extract, $dest -Recurse -Force -ErrorAction SilentlyContinue
-    Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
-    Expand-Archive -Path $zip -DestinationPath $extract -Force
+    # curl.exe (do Windows) retoma o arquivo parcial se a internet cair no meio.
+    & curl.exe -L --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 3 -C - -o $zip $url
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $name (verifique a internet)." }
+    New-Item -ItemType Directory -Path $extract -Force | Out-Null
+    # tar do Windows (libarchive) abre .zip e .7z.
+    & tar.exe -xf $zip -C $extract
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao extrair $name." }
     $found = Get-ChildItem $extract -Recurse -Filter $exe | Select-Object -First 1
     if (-not $found) { throw "Nao encontrei $exe no download de $name." }
     Move-Item $found.Directory.FullName $dest
@@ -33,7 +38,7 @@ function Install-Tool($name, $url, $exe) {
 Set-Content -Path $log -Value "Palco Livre - instalacao"
 try {
     Install-Tool "uv" "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip" "uv.exe"
-    Install-Tool "ffmpeg" "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" "ffmpeg.exe"
+    Install-Tool "ffmpeg" "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.7z" "ffmpeg.exe"
     # Deno e necessario para o yt-dlp baixar do YouTube.
     Install-Tool "deno" "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" "deno.exe"
     $uv = Join-Path $tools "uv\uv.exe"
