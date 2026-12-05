@@ -48,9 +48,12 @@ try {
     # os comandos nativos rodam com "Continue" e so o codigo de saida decide.
     $ErrorActionPreference = "Continue"
     $venv = Join-Path $AppDir ".venv"
-    Say "Criando o ambiente Python..."
-    & $uv venv $venv --python 3.12 --seed 2>&1 | ForEach-Object { Add-Content -Path $log -Value ([string]$_) }
-    if ($LASTEXITCODE -ne 0) { throw "Falha ao criar o ambiente Python." }
+    # Reinstalando por cima (atualizacao): o ambiente ja existe, so se reinstalam as dependencias.
+    if (-not (Test-Path (Join-Path $venv "Scripts\python.exe"))) {
+        Say "Criando o ambiente Python..."
+        & $uv venv $venv --python 3.12 --seed --clear 2>&1 | ForEach-Object { Add-Content -Path $log -Value ([string]$_) }
+        if ($LASTEXITCODE -ne 0) { throw "Falha ao criar o ambiente Python." }
+    }
 
     Say "Instalando as dependencias (pode levar alguns minutos)..."
     & $uv pip install --python (Join-Path $venv "Scripts\python.exe") -e $AppDir 2>&1 | ForEach-Object { Add-Content -Path $log -Value ([string]$_) }

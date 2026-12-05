@@ -51,11 +51,11 @@ Name: "{userdocs}\PalcoLivre\musicas"
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\build_scripts\install\launch.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\pikaraoke\static\icons\logo.ico"; Flags: runminimized
-Name: "{autodesktop}\{#AppName}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\build_scripts\install\launch.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\pikaraoke\static\icons\logo.ico"; Tasks: desktopicon; Flags: runminimized
+Name: "{autoprograms}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{app}\build_scripts\install\PalcoLivre.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\pikaraoke\static\icons\logo.ico"
+Name: "{autodesktop}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{app}\build_scripts\install\PalcoLivre.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\pikaraoke\static\icons\logo.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\build_scripts\install\launch.ps1"""; WorkingDir: "{app}"; Description: "Abrir o Palco Livre agora"; Flags: nowait postinstall skipifsilent runminimized
+Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{app}\build_scripts\install\PalcoLivre.vbs"""; WorkingDir: "{app}"; Description: "Abrir o Palco Livre agora"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\.venv"

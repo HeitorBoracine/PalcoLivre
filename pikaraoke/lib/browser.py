@@ -4,6 +4,7 @@ import logging
 import os
 import shutil
 import subprocess
+import threading
 import time
 import webbrowser
 from typing import TYPE_CHECKING
@@ -21,7 +22,11 @@ if TYPE_CHECKING:
 
 class Browser:
     def __init__(
-        self, karaoke: "Karaoke", window_size: str | None = None, external_monitor: bool = False
+        self,
+        karaoke: "Karaoke",
+        window_size: str | None = None,
+        external_monitor: bool = False,
+        quit_on_close: bool = False,
     ):
         """Initialize the browser with the splash screen in kiosk mode.
 
@@ -33,6 +38,7 @@ class Browser:
         self.karaoke = karaoke
         self.window_size = window_size
         self.external_monitor = external_monitor
+        self.quit_on_close = quit_on_close
         self.browser_process: subprocess.Popen | None = None
         self.browser_profile_dir = os.path.join(get_data_directory(), "browser_profile")
         # Loopback literal, not localhost (which can resolve to ::1, unserved by the
@@ -149,6 +155,17 @@ class Browser:
             logging.debug(f"Browser command: {' '.join(cmd)}")
             try:
                 self.browser_process = subprocess.Popen(cmd, stdout=stdout_dest, stderr=stderr_dest)
+                if self.quit_on_close:
+                    self._quit_when_window_closes(self.browser_process)
+                if is_windows():
+                    # Palco Livre icon on the taskbar instead of Chrome's.
+                    from pikaraoke.lib.win_window import brand_windows_of_process
+
+                    ico = os.path.join(
+                        os.path.dirname(os.path.dirname(__file__)), "static", "icons", "logo.ico"
+                    )
+                    if os.path.isfile(ico):
+                        brand_windows_of_process(self.browser_process.pid, ico)
             except OSError as e:
                 logging.error(f"Failed to launch browser subprocess: {e}")
         else:
@@ -158,6 +175,20 @@ class Browser:
                 webbrowser.open(self.splash_url, new=1, autoraise=True)
             except webbrowser.Error as e:
                 logging.error(f"Error opening system browser: {e}")
+
+    def _quit_when_window_closes(self, process: subprocess.Popen) -> None:
+        """Stop PiKaraoke once the user closes the splash window."""
+        started = time.monotonic()
+
+        def watch() -> None:
+            process.wait()
+            # A browser that hands the window to an already-running instance exits at
+            # once; that is not the user closing it.
+            if self.browser_process is process and time.monotonic() - started > 8:
+                logging.info("Splash window closed: exiting")
+                self.karaoke.stop()
+
+        threading.Thread(target=watch, daemon=True, name="quit-on-close").start()
 
     def close(self):
         """Close the browser process and all child processes."""

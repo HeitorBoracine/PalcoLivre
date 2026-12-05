@@ -416,7 +416,9 @@ def main() -> None:
 
     # Start the splash screen browser
     if not args.hide_splash_screen:
-        browser = Browser(k, args.window_size, args.external_monitor)
+        browser = Browser(
+            k, args.window_size, args.external_monitor, quit_on_close=args.quit_on_window_close
+        )
         browser.launch_splash_screen()
         if not browser:
             logging.error("Failed to launch splash screen browser")

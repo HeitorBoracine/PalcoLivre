@@ -201,6 +201,12 @@ def parse_pikaraoke_args() -> argparse.Namespace:
         required=False,
     )
     splash.add_argument(
+        "--quit-on-window-close",
+        action="store_true",
+        help="Exit PiKaraoke when the splash screen window is closed. For launches with no terminal window, where closing the window is the way to quit.",
+        required=False,
+    )
+    splash.add_argument(
         "--external-monitor",
         action="store_true",
         help="Experimental: Launch the splash screen on an external monitor by positioning window at x=2000. Useful for dual-monitor setups. Only works on Chromium browsers and possibly only windows.",

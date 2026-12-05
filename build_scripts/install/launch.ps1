@@ -1,18 +1,24 @@
-# Palco Livre: inicia o programa. Atualiza o PATH (para achar o FFmpeg recem-instalado)
-# e encerra uma copia anterior que esteja usando a porta 5555.
+# Palco Livre: inicia o programa (chamado por PalcoLivre.vbs, sem janela de terminal).
+# Atualiza o PATH (para achar o FFmpeg recem-instalado), abre a janela do Palco Livre
+# e encerra o servidor quando essa janela for fechada.
 Param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
 $AppDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
 $Songs = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "PalcoLivre\musicas"
 if (-not (Test-Path $Songs)) { New-Item -ItemType Directory -Path $Songs -Force | Out-Null }
 
-$conns = Get-NetTCPConnection -LocalPort 5555 -State Listen -ErrorAction SilentlyContinue
-if ($conns) {
-    $conns | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
-    Start-Sleep -Milliseconds 800
+# Ja esta aberto: so mostra a janela de novo, sem derrubar a festa em andamento.
+if (Get-NetTCPConnection -LocalPort 5555 -State Listen -ErrorAction SilentlyContinue) {
+    Start-Process "http://localhost:5555/splash"
+    exit 0
 }
 
 Set-Location $AppDir
 $exe = Join-Path $AppDir ".venv\Scripts\pikaraoke.exe"
-$host.UI.RawUI.WindowTitle = "Palco Livre"
-& $exe -d $Songs --preferred-language pt_BR @Rest
+$logDir = Join-Path $env:APPDATA "pikaraoke"
+if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+$extra = @()
+if ($Rest -notcontains "--window-size" -and $Rest -notcontains "--headless" -and $Rest -notcontains "--hide-splash-screen") {
+    $extra += @("--window-size", "1280,720")
+}
+& $exe -d $Songs --preferred-language pt_BR --quit-on-window-close @extra @Rest *> (Join-Path $logDir "palcolivre.log")
