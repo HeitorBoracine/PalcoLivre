@@ -12,6 +12,7 @@ function Refresh-Path { $env:Path = [Environment]::GetEnvironmentVariable("Path"
 Set-Content -Path $log -Value "Palco Livre - instalacao"
 try {
     $hasWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
+    $ErrorActionPreference = "Continue"
 
     function Winget-Install($id, $label) {
         if (-not $hasWinget) { Say "winget indisponivel: pule $label (instale manualmente se faltar)."; return }
@@ -43,14 +44,18 @@ try {
     }
     if (-not $uv) { throw "Nao consegui instalar o uv (verifique a internet)." }
 
+    # uv escreve o progresso em stderr; com "Stop" isso viraria erro, entao
+    # os comandos nativos rodam com "Continue" e so o codigo de saida decide.
+    $ErrorActionPreference = "Continue"
     $venv = Join-Path $AppDir ".venv"
     Say "Criando o ambiente Python..."
-    & $uv venv $venv --python 3.12 --seed 2>&1 | ForEach-Object { Add-Content -Path $log -Value $_ }
+    & $uv venv $venv --python 3.12 --seed 2>&1 | ForEach-Object { Add-Content -Path $log -Value ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw "Falha ao criar o ambiente Python." }
 
     Say "Instalando as dependencias (pode levar alguns minutos)..."
-    & $uv pip install --python (Join-Path $venv "Scripts\python.exe") -e $AppDir 2>&1 | ForEach-Object { Add-Content -Path $log -Value $_ }
+    & $uv pip install --python (Join-Path $venv "Scripts\python.exe") -e $AppDir 2>&1 | ForEach-Object { Add-Content -Path $log -Value ([string]$_) }
     if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar as dependencias." }
+    $ErrorActionPreference = "Stop"
 
     Say "Pronto."
     exit 0
