@@ -1,0 +1,40 @@
+{# One row-options menu per page, populated by bindSongOptions() in base.html
+   from the three-dots trigger that opened it. Included by the song lists that
+   use it (Songs, Rankings). The Rename item is shown only when the trigger
+   carries an edit URL, which the template emits for admins alone. Same
+   popover look as the Queue's menu (.queue-sheet-*). #}
+<div class="modal queue-sheet-modal" id="song-options-modal">
+	<div class="modal-background"></div>
+	<div class="queue-sheet-card">
+		<header class="queue-sheet-head">
+			<div class="queue-sheet-head-text">
+				<p class="queue-sheet-title" id="song-options-title"></p>
+			</div>
+			<button class="queue-sheet-close modal-close-btn" type="button" aria-label="close">
+				<i class="ph ph-x"></i>
+			</button>
+		</header>
+		<div class="queue-sheet-body">
+			<a id="opt-add-queue" class="queue-sheet-item" href="#">
+				<span class="sheet-icon is-green"><i class="ph ph-plus-circle"></i></span>
+				{# MSG: Row-options menu item which adds the song to the queue. #}
+				<span class="sheet-text"><b>{% trans %}Add to queue{% endtrans %}</b></span>
+			</a>
+			<a id="opt-favourite" class="queue-sheet-item" href="#" data-starred="0">
+				{# Icon and label are set by setFavouriteItem() from the current state. #}
+				<span class="sheet-icon is-gold"><i class="ph ph-plus"></i></span>
+				<span class="sheet-text"><b class="opt-fav-label"></b></span>
+			</a>
+			<a id="opt-edit" class="queue-sheet-item" href="#">
+				<span class="sheet-icon is-muted"><i class="ph ph-pencil-simple"></i></span>
+				{# MSG: Row-options menu item, admin only, which opens the rename page. #}
+				<span class="sheet-text"><b>{% trans %}Rename{% endtrans %}</b></span>
+			</a>
+			{# Admin only: shown when the row carries a delete URL. Asks first. #}
+			<a id="opt-delete-file" class="queue-sheet-item is-danger" href="#" style="display: none">
+				<span class="sheet-icon is-red"><i class="ph ph-trash"></i></span>
+				<span class="sheet-text"><b>Excluir música</b></span>
+			</a>
+		</div>
+	</div>
+</div>

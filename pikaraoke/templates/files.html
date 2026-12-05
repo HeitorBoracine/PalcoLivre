@@ -1,0 +1,743 @@
+{% extends 'base.html' %} {% block scripts %}
+<script>
+	$(function () {
+		loadSingerList();
+
+		const BROWSE_URL = "{{ url_for('files.browse') }}";
+
+		// The view menu reloads the page scoped to All, Favourites or Folders. It
+		// carries the sort and query and drops letter/page/folder -- a new view is a
+		// new listing. Bound before the folder-landing early return below, because
+		// that page still shows the menu; delegated and namespaced for SPA re-runs.
+		$(document)
+			.off("change.viewselect")
+			.on("change.viewselect", "#view-select", function () {
+				const params = new URLSearchParams();
+				const chosen = $(this).val();
+				if (chosen && chosen !== "all") params.set("view", chosen);
+				const sort = new URLSearchParams(window.location.search).get("sort");
+				if (sort) params.set("sort", sort);
+				const box = document.getElementById("song-filter");
+				const typed = box ? box.value.trim() : "";
+				if (typed) params.set("q", typed);
+				const query = params.toString();
+				window.location.href = BROWSE_URL + (query ? "?" + query : "");
+			});
+
+		// A-Z strip sits cleanly in normal flow below the filter input (no scroll handler needed).
+
+		const input = document.getElementById("song-filter");
+		const resultsDiv = document.getElementById("browse-results");
+		// A folder holding only subfolders renders neither control.
+		if (!input || !resultsDiv) return;
+
+		// --- Filter box -------------------------------------------------
+		// Hiragana/Katakana, CJK Ext A, CJK Unified, Hangul Syllables. Ranges mirror
+		// _CJK in metadata_parser.py. Compared numerically rather than written as a
+		// regex character class, so this file stays pure ASCII -- it is a Jinja
+		// template and must not depend on its own encoding surviving a round trip.
+		const CJK_RANGES = [
+			[0x3040, 0x30ff],
+			[0x3400, 0x4dbf],
+			[0x4e00, 0x9fff],
+			[0xac00, 0xd7af],
+		];
+
+		function hasCjk(text) {
+			for (const ch of text) {
+				const code = ch.codePointAt(0);
+				if (CJK_RANGES.some((r) => code >= r[0] && code <= r[1])) return true;
+			}
+			return false;
+		}
+
+		const VIEW = {{ view | tojson }};
+		const FOLDER = {{ folder | tojson }};
+
+		// Filtering and sorting act *within* the folder being browsed, so every URL
+		// built below has to carry the scope -- otherwise the first keystroke
+		// silently throws the user back out to the whole library.
+		function scopeParams() {
+			const params = new URLSearchParams();
+			if (VIEW) {
+				params.set("view", VIEW);
+				if (FOLDER) params.set("folder", FOLDER);
+			}
+			return params;
+		}
+		// What the server last rendered. A query that resolves to this needs no
+		// request, which is why typing one letter on an unfiltered page is free.
+		let renderedQuery = {{ q | tojson }};
+		let inflight = null;
+
+		// A single Latin character matches nearly everything -- maximum scan cost
+		// for no narrowing. A single CJK character is the opposite: often a whole
+		// word, and highly selective. So the gate is selectivity, not length.
+		function effectiveQuery(raw) {
+			return raw.length < 2 && !hasCjk(raw) ? "" : raw;
+		}
+
+		function buildParams(q) {
+			const params = scopeParams();
+			if (q) params.set("q", q);
+			// A user who chose ?sort=date and then typed has not asked to go back
+			// to alphabetical. page and letter are dropped: a new query is a new
+			// result set, and q takes precedence over letter server-side anyway.
+			const sort = new URLSearchParams(window.location.search).get("sort");
+			if (sort) params.set("sort", sort);
+			return params;
+		}
+
+		// The sort link sits outside the swapped fragment, so it is not re-rendered
+		// on a keystroke and would keep pointing at the query the page loaded with --
+		// switching sort would then silently drop what the user had typed.
+		function syncSortLinks(q) {
+			document.querySelectorAll("a.sort-link").forEach(function (a) {
+				const params = scopeParams();
+				if (q) params.set("q", q);
+				if (a.dataset.sort) params.set("sort", a.dataset.sort);
+				const query = params.toString();
+				a.href = BROWSE_URL + (query ? "?" + query : "");
+			});
+		}
+
+		// Fetch the browse fragment for `params` and swap it into #browse-results.
+		// Shared by the filter and the Favourites refresh, through one `inflight`
+		// controller so the two can never race into a stale table. Resolves true once
+		// this call's fragment is on screen, false if a newer call superseded it.
+		function swapBrowseFragment(params) {
+			if (inflight) {
+				inflight.abort();
+				inflight = null;
+			}
+			const controller = new AbortController();
+			inflight = controller;
+			const fetchParams = new URLSearchParams(params);
+			fetchParams.set("partial", "1");
+			return fetch(BROWSE_URL + "?" + fetchParams.toString(), { signal: controller.signal })
+				.then((r) => {
+					// A 500's HTML would otherwise render into the table as the fragment.
+					if (!r.ok) throw new Error("Browse request failed: " + r.status);
+					return r.text();
+				})
+				.then((html) => {
+					// abort() can lose the race, so the identity check is what holds.
+					if (inflight !== controller) return false;
+					inflight = null;
+					resultsDiv.innerHTML = html;
+					return true;
+				});
+		}
+
+		function applyFilter() {
+			const q = effectiveQuery(input.value.trim());
+
+			// Backspacing "ab" to "a" resolves to the query on screen: abort the stale
+			// "ab" request, issue nothing new. No fresh fetch follows to do it here.
+			if (q === renderedQuery) {
+				if (inflight) {
+					inflight.abort();
+					inflight = null;
+				}
+				return;
+			}
+
+			// Safe to move ahead of the response: these only matter once clicked,
+			// and clicking one navigates to a fresh server render of that query.
+			syncSortLinks(q);
+
+			const params = buildParams(q);
+			const query = params.toString();
+			const url = BROWSE_URL + (query ? "?" + query : "");
+
+			swapBrowseFragment(params)
+				.then((swapped) => {
+					if (!swapped) return;
+					renderedQuery = q;
+					// The URL is rewritten only once the table it names is on screen,
+					// so an abandoned query can never be left in the address bar. It
+					// carries the {path} state spa-navigation.js reads, or Back into
+					// this entry falls through to a full reload -- and currentPath has
+					// to move with it, or every link pointing here becomes a no-op.
+					history.replaceState({ path: url }, "", url);
+					if (window.spaNavigation) window.spaNavigation.setCurrentPath(url);
+					// Filtering drops `letter` from the URL and from the server-side
+					// query, so the heading's letter suffix is stale for good.
+					if (q) $("#letter-heading").remove();
+				})
+				.catch((e) => {
+					if (e.name === "AbortError") return;
+					console.error(e);
+				});
+		}
+
+		// In the Favourites view a row's membership *is* its starred state, so an
+		// unstar has to drop the row (in All/Folders the star just toggles in place).
+		// Refetch rather than splice: the server owns the empty-state, count and page
+		// boundaries. Only removals reach here -- you cannot star from inside the view.
+		$(document)
+			.off("favourite:changed.favview")
+			.on("favourite:changed.favview", function (e) {
+				// Bound to document, so it outlives this page -- do nothing once gone.
+				if (!document.getElementById("browse-results")) return;
+				// jQuery wraps the native CustomEvent; the payload is on originalEvent.
+				if (VIEW !== "favourites" || e.originalEvent.detail.starred) return;
+				swapBrowseFragment(new URLSearchParams(window.location.search))
+					.then((swapped) => {
+						if (swapped) refreshAlphaBar();
+					})
+					.catch((err) => {
+						if (err.name === "AbortError") return;
+						console.error(err);
+					});
+			});
+
+		// Swap the fragment's rebuilt slots into the live bar (kept, so the mobile
+		// positioning handler's reference holds). No template means no favourites
+		// remain, so the bar goes with the table.
+		function refreshAlphaBar() {
+			const liveBar = document.getElementById("alpha-bar");
+			if (!liveBar) return;
+			const fresh = resultsDiv.querySelector("#alpha-bar-fresh");
+			if (fresh) {
+				liveBar.innerHTML = fresh.innerHTML;
+				fresh.remove();
+			} else {
+				liveBar.remove();
+			}
+		}
+
+		const runFilter = debounce(applyFilter, 250);
+
+		input.addEventListener("input", function (e) {
+			// With an IME, "input" fires on every intermediate romaji state.
+			// Each one is a wasted round trip returning noise.
+			if (e.isComposing) return;
+			runFilter();
+		});
+		input.addEventListener("compositionend", runFilter);
+
+		// `letter` and `page` narrow the list too but live only in the URL, so
+		// emptying the box resolves to the query already rendered and applyFilter
+		// returns early. The href hands those cases to the SPA layer instead.
+		const clearLink = document.getElementById("clear-filter");
+
+		$("#clear-filter").on("click", function (e) {
+			input.value = "";
+			if (inflight) {
+				inflight.abort();
+				inflight = null;
+			}
+			// Compared as sorted, decoded pairs: the date sort link puts `sort` first,
+			// and url_for leaves the "/" of a nested folder unescaped where a raw
+			// query string carries %2F.
+			const key = (params) => [...params].sort().join("&");
+			const target = new URL(clearLink.href);
+			if (
+				target.pathname === window.location.pathname &&
+				key(target.searchParams) === key(new URLSearchParams(window.location.search))
+			) {
+				e.preventDefault();
+				input.focus();
+			}
+		});
+
+		// A cookie, not the preference Settings edits, which everyone shares. Not
+		// localStorage: the page is rendered server-side, and the browser sends this
+		// with the pager links and filter fetches so Flask can size what it builds.
+		//
+		// Delegated because the dropdown rides inside the fragment a filter keystroke
+		// replaces, and namespaced and unbound first because SPA navigation re-runs
+		// this script on every visit.
+		$(document)
+			.off("change.perpage")
+			.on("change.perpage", "#pager-per-page", function () {
+				Cookies.set("browse_per_page", $(this).val(), {
+					expires: 3650,
+					path: window.pikaraokeConfig.cookiePath,
+				});
+				// Read from the address bar rather than the URL this page was rendered
+				// with, which a filter keystroke may since have replaced. A new size
+				// invalidates the offset, so this restarts at page one.
+				const target = new URL(window.location.href);
+				target.searchParams.set("page", "1");
+				window.location.href = target.toString();
+			});
+	});
+</script>
+
+{% endblock %} {% block heading %}{{ title }}{% if letter %}<span id="letter-heading">: "{{ letter.upper() }}"</span>{% endif %}{% endblock %}
+
+{% block heading_action %}
+{% if admin %}
+<span class="is-flex is-align-items-center is-gap-3">
+	<a class="batch-edit-btn heading-action" href="{{ url_for('batch_song_renamer.browse')}}" title="{{ _('Bulk rename') }}"
+		><span class="icon"><i class="ph ph-note-pencil"></i></span>{# MSG: Button to open the batch song renamer page. #} {% trans %}Bulk rename{%
+		endtrans %}</a
+	>
+</span>
+{% endif %}
+{% endblock %}
+
+{% block header %}
+{# MSG: Subtitle under the Songs heading, explaining that this page lists songs already downloaded. #}
+<p class="subtitle is-6">{% trans %}Available in the library{% endtrans %}</p>
+<style>
+	#alpha-bar {
+		padding: 8px;
+		border-radius: 14px;
+		margin: 0 0 12px 0;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-start;
+		gap: 4px;
+		background: rgba(21, 25, 38, 0.82) !important;
+		border: 1px solid rgba(255, 255, 255, 0.08);
+	}
+	#alpha-bar > a,
+	#alpha-bar > span {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 28px;
+		height: 28px;
+		padding: 0 4px;
+		border-radius: 8px;
+		font-size: 0.78rem;
+		font-weight: 700;
+	}
+	#alpha-bar > a {
+		color: #ffd166;
+		background: rgba(255, 209, 102, 0.09);
+	}
+	#alpha-bar > a:active {
+		transform: scale(0.92);
+	}
+	#alpha-bar .alpha-empty {
+		opacity: 0.28;
+		cursor: default;
+		user-select: none;
+	}
+	table {
+		table-layout: auto;
+		width: 100%;
+	}
+	.break-word {
+		overflow-wrap: anywhere;
+	}
+	.batch-edit-btn {
+		font-size: 0.82rem;
+		white-space: nowrap;
+	}
+	#browse-controls {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		margin-bottom: 4px;
+	}
+	.browse-controls-left {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+	#browse-controls .buttons { flex-shrink: 0; flex-wrap: nowrap; }
+	/* On/off switch for selection mode: normal list on the left, selection on the
+	   right, and a knob that slides between them. */
+	.sel-switch {
+		position: relative;
+		align-self: center;
+		display: inline-flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-shrink: 0;
+		width: 52px;
+		height: 30px;
+		padding: 0 6px;
+		border-radius: 999px;
+		border: 1px solid rgba(255, 255, 255, 0.14);
+		background: rgba(255, 255, 255, 0.06);
+		text-decoration: none;
+		transition: background 0.18s, border-color 0.18s;
+	}
+	.sel-switch .sw-ico {
+		position: relative;
+		z-index: 2;
+		font-size: 13px;
+		line-height: 1;
+		color: #94a3b8;
+		transition: color 0.18s;
+	}
+	.sel-switch .sw-off { color: #0f1320; }
+	.sel-switch .sw-knob {
+		position: absolute;
+		z-index: 1;
+		top: 2px;
+		left: 2px;
+		width: 24px;
+		height: 24px;
+		border-radius: 50%;
+		background: #e2e8f0;
+		transition: transform 0.18s, background 0.18s;
+	}
+	.sel-switch.is-active { background: rgba(255, 209, 102, 0.14); border-color: rgba(255, 209, 102, 0.5); }
+	.sel-switch.is-active .sw-knob { transform: translateX(22px); background: #ffd166; }
+	.sel-switch.is-active .sw-off { color: #94a3b8; }
+	.sel-switch.is-active .sw-on { color: #0f1320; }
+	/* Selection mode: the row's add-to-queue link gives way to a round tick, and
+	   tapping anywhere on the row picks it. */
+	.songs-selecting .songs-table tr[value] {
+		cursor: pointer;
+	}
+	.songs-selecting .songs-table tr[value] td:first-child .add-song-link {
+		display: none;
+	}
+	.songs-selecting .songs-table tr[value] td:first-child::after {
+		content: "";
+		display: block;
+		width: 22px;
+		height: 22px;
+		margin: 0 auto;
+		border-radius: 50%;
+		border: 2px solid rgba(255, 255, 255, 0.35);
+		box-sizing: border-box;
+	}
+	.songs-selecting .songs-table tr.is-picked td:first-child::after {
+		content: "\2713";
+		background: #ffd166;
+		border-color: #ffd166;
+		color: #0b0d14;
+		font-size: 0.78rem;
+		font-weight: 800;
+		line-height: 18px;
+		text-align: center;
+	}
+	.songs-selecting .songs-table tr.is-picked > td {
+		background: rgba(255, 209, 102, 0.1) !important;
+	}
+	#select-bar {
+		position: fixed;
+		left: 50%;
+		bottom: calc(82px + env(safe-area-inset-bottom));
+		transform: translate(-50%, 24px);
+		width: min(560px, calc(100vw - 24px));
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 10px 12px 10px 16px;
+		border-radius: 18px;
+		background: #161c2e;
+		border: 1px solid rgba(255, 209, 102, 0.35);
+		box-shadow: 0 18px 44px rgba(0, 0, 0, 0.7);
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 0.18s ease, transform 0.18s ease;
+		z-index: 45;
+	}
+	#select-bar.is-open {
+		opacity: 1;
+		pointer-events: auto;
+		transform: translate(-50%, 0);
+	}
+	#select-count {
+		flex: 1;
+		min-width: 0;
+		font-size: 0.86rem;
+		font-weight: 700;
+		color: #ffd166;
+		white-space: nowrap;
+	}
+	#select-bar .sel-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		min-height: 40px;
+		padding: 6px 14px;
+		border-radius: 12px;
+		border: 1px solid rgba(255, 255, 255, 0.12);
+		background: rgba(255, 255, 255, 0.07);
+		color: #f1f5f9;
+		font-size: 0.82rem;
+		font-weight: 600;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	#select-bar .sel-btn.is-danger {
+		background: rgba(244, 63, 94, 0.16);
+		border-color: rgba(244, 63, 94, 0.45);
+		color: #fb7185;
+	}
+	#select-bar .sel-btn:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+</style>
+{% endblock %} {% block content %}
+
+{% set in_favourites = view == 'favourites' %}
+{% set in_folders = view == 'folders' %}
+{# A folder holding only subfolders is navigation, not a result set: no singer
+   field, no filter box, no A-Z bar, no sort toggle and no empty table -- just the
+   folders. An active filter keeps them all, so a query matching nothing can still
+   be cleared. Favourites is a result set like the flat list, never a landing. #}
+{% set folder_landing = in_folders and not songs and not q and not letter %}
+{# Carried through the view and sort links so changing one keeps the other; the
+   default A-Z is the absent param. name_sort/date_sort are each button's toggle
+   target: Name flips A-Z<->Z-A, Date flips newest<->oldest, each defaulting the
+   other axis. asc is an up arrow, desc a down one, matching the play log. #}
+{% set sort_param = sort if sort != 'az' else None %}
+{% set name_sort = 'za' if sort == 'az' else 'az' %}
+{% set date_sort = 'date_asc' if sort == 'date' else 'date' %}
+
+{% if breadcrumbs %}
+<nav class="breadcrumb is-small" aria-label="breadcrumbs">
+	<ul>
+		<li>
+			<a href="{{ url_for('files.browse', view='folders') }}">
+				{# The glyph class alone -- adding Bulma's `icon` to the inner element
+				   nests a default 1.5rem icon box inside this `is-small` one and
+				   knocks the folder glyph off centre. #}
+				<span class="icon is-small"><i class="ph ph-folder-open"></i></span>
+				{# MSG: Breadcrumb link back to the top level of the folder view. #}
+				<span>{% trans %}All folders{% endtrans %}</span>
+			</a>
+		</li>
+		{% for crumb in breadcrumbs %}
+		<li{% if loop.last %} class="is-active"{% endif %}>
+			<a href="{{ url_for('files.browse', view='folders', folder=crumb.folder) }}">{{ crumb.name }}</a>
+		</li>
+		{% endfor %}
+	</ul>
+</nav>
+{% endif %}
+
+{% if not folder_landing %}
+{% include 'partials/singer_field.html' %}
+
+{# Filtering is server-side: the page is paginated, so a client-side filter over
+   the ~100 rows in the DOM would silently miss songs on every other page. #}
+<div class="field has-addons mb-3">
+	<div class="control has-icons-left is-expanded">
+		<input
+			id="song-filter"
+			class="input"
+			type="text"
+			autocomplete="off"
+			value="{{ q }}"
+			{# MSG: Placeholder in the box that filters the songs already on this machine. #}
+			placeholder="{{ _('Search by title, artist...') }}"
+		/>
+		<span class="icon is-small is-left"><i class="ph ph-magnifying-glass"></i></span>
+	</div>
+	<div class="control">
+		{# MSG: Button which empties the filter box and shows every song again. #}
+		<a id="clear-filter" class="button"
+			href="{{ url_for('files.browse', view=view or None, folder=folder or None, sort=sort_param) }}"
+			>{% trans %}Clear{% endtrans %}</a>
+	</div>
+</div>
+
+{# A folder listing only subfolders has no songs for the bar to narrow, so every
+   letter would be a dead end. Everywhere else it renders, scoped to what is on
+   screen -- the letters that would return nothing are greyed rather than dropped,
+   so the strip does not change shape as the user moves between folders. #}
+{% if not view or letters %}
+<div id="alpha-bar" class="column is-full has-background-dark">
+	{% include 'partials/alpha_bar.html' %}
+</div>
+{% endif %}
+{% endif %}
+
+{% if subfolders %}
+{# Entering a folder deliberately drops q, letter and page: a folder is a new
+   listing, not a filtered continuation of the one being left. #}
+<div class="panel">
+	{% for name in subfolders %}
+	<a class="panel-block py-3 is-justify-content-space-between"
+		href="{{ url_for('files.browse', view='folders', folder=(folder ~ '/' ~ name) if folder else name) }}">
+		<span><span class="icon mr-2"><i class="ph ph-folder-open"></i></span>{{ name }}</span>
+		<span class="icon"><i class="ph ph-caret-right"></i></span>
+	</a>
+	{% endfor %}
+</div>
+{% endif %}
+
+{# Both controls sit with the results they describe rather than above the search box.
+   Sorting and the view are orthogonal to filtering, so both carry the active query
+   through -- the alpha bar above is the one control that clears it. #}
+<div id="browse-controls">
+	{# Left: which list, and the select-to-delete toggle. Right: how it is sorted.
+	   One line, always -- on a phone the toggle shows only its icon. #}
+	<div class="browse-controls-left">
+		<div class="select is-small">
+		{# All songs, the singer's favourites, or grouped by folder. A full reload on
+		   change, like the session filter -- the list is server-rendered. Folders is
+		   offered only where the library has any. #}
+		<select id="view-select">
+			{# MSG: Option in the Songs view menu which lists every song. #}
+			<option value="all" {% if not view %}selected{% endif %}>{% trans %}All songs{% endtrans %}</option>
+			{# MSG: Option in the Songs view menu which lists only the singer's starred songs. #}
+			<option value="favourites" {% if in_favourites %}selected{% endif %}>{% trans %}Your favourites{% endtrans %}</option>
+			{% if has_subfolders %}
+			{# MSG: Option in the Songs view menu which groups songs by their folder. #}
+			<option value="folders" {% if in_folders %}selected{% endif %}>{% trans %}Folders{% endtrans %}</option>
+			{% endif %}
+		</select>
+	</div>
+		{% if admin and not folder_landing %}
+		{# Pick several songs and delete them together; see #select-bar below. #}
+		<a id="select-mode-btn" class="sel-switch" href="#" role="switch" aria-checked="false" aria-label="Modo de seleção" title="Modo de seleção: escolher várias músicas para excluir">
+			<i class="ph ph-list sw-ico sw-off"></i><i class="ph ph-check-circle sw-ico sw-on"></i><span class="sw-knob"></span>
+		</a>
+		{% endif %}
+	</div>
+	<div class="buttons has-addons are-small mb-0">
+		{% if not folder_landing %}
+		{# Two axes, each a toggle: the active button carries its direction arrow and
+		   flips it on a repeat click; the inactive one switches axis at its default
+		   direction. Labels stay on one line -- `trans` bakes whitespace into the msgid. #}
+		<a class="button sort-link {% if sort in ['az', 'za'] %}is-info is-selected{% endif %}" data-sort="{{ name_sort }}"
+			href="{{ url_for('files.browse', q=q or None, letter=letter or None, view=view or None, folder=folder or None, sort=name_sort) }}">
+			{# MSG: Button which sorts the songs by name. #}
+			<span>{% trans %}Name{% endtrans %}</span>
+			{% if sort == 'az' %}<span class="icon is-small"><i class="ph ph-caret-up"></i></span>
+			{% elif sort == 'za' %}<span class="icon is-small"><i class="ph ph-caret-down"></i></span>{% endif %}
+		</a>
+		<a class="button sort-link {% if sort in ['date', 'date_asc'] %}is-info is-selected{% endif %}" data-sort="{{ date_sort }}"
+			href="{{ url_for('files.browse', q=q or None, letter=letter or None, view=view or None, folder=folder or None, sort=date_sort) }}">
+			{# MSG: Button which sorts the songs by the date they were added. #}
+			<span>{% trans %}Date{% endtrans %}</span>
+			{% if sort == 'date_asc' %}<span class="icon is-small"><i class="ph ph-caret-up"></i></span>
+			{% elif sort == 'date' %}<span class="icon is-small"><i class="ph ph-caret-down"></i></span>{% endif %}
+		</a>
+		{% endif %}
+	</div>
+</div>
+
+{% if not folder_landing %}
+{# The filter input sits outside this div, so a keystroke swap never takes the
+   caret with it. #}
+<div id="browse-results">{% include 'partials/browse_results.html' %}</div>
+{% endif %}
+
+{% include 'partials/song_options_modal.html' %}
+
+{% if admin %}
+<div id="select-bar" role="region" aria-label="Seleção de músicas">
+	<span id="select-count">0 selecionadas</span>
+	<button id="select-page" class="sel-btn" type="button">Marcar página</button>
+	<button id="select-delete" class="sel-btn is-danger" type="button" disabled><i class="ph ph-trash"></i><span>Excluir</span></button>
+</div>
+<script>
+	(function () {
+		var picked = {}; // raw song path -> encoded path for the delete API
+		var $body = $("body");
+
+		function pickedCount() { return Object.keys(picked).length; }
+
+		function refresh() {
+			$(".songs-table tr[value]").each(function () {
+				$(this).toggleClass("is-picked", !!picked[$(this).attr("value")]);
+			});
+			var n = pickedCount();
+			$("#select-count").text(n + (n === 1 ? " selecionada" : " selecionadas"));
+			$("#select-delete").prop("disabled", n === 0);
+		}
+
+		function setMode(on) {
+			$body.toggleClass("songs-selecting", on);
+			$("#select-mode-btn").toggleClass("is-active", on).attr("aria-checked", on ? "true" : "false");
+			$("#select-bar").toggleClass("is-open", on);
+			if (!on) picked = {};
+			refresh();
+		}
+
+		function encodedOf(tr) {
+			var $tr = $(tr);
+			return $tr.find(".song-options-trigger").attr("data-song") || $tr.find(".add-song-link").attr("data-song") || "";
+		}
+
+		function toggleRow(tr) {
+			var key = $(tr).attr("value");
+			if (!key) return;
+			if (picked[key]) delete picked[key]; else picked[key] = encodedOf(tr);
+			refresh();
+		}
+
+		// Starts clean on every visit, then wires this page's controls.
+		$body.removeClass("songs-selecting");
+		$("#select-mode-btn").off("click.songsel").on("click.songsel", function (e) {
+			e.preventDefault();
+			setMode(!$body.hasClass("songs-selecting"));
+		});
+
+		// Capture phase, so a tap on a row picks it instead of queueing, starring or
+		// opening its menu. Replaced on each visit: SPA navigation re-runs this script.
+		if (window.__songPickClick) document.removeEventListener("click", window.__songPickClick, true);
+		window.__songPickClick = function (e) {
+			if (!document.body.classList.contains("songs-selecting")) return;
+			var tr = e.target.closest && e.target.closest(".songs-table tr[value]");
+			if (!tr) return;
+			e.preventDefault();
+			e.stopPropagation();
+			e.stopImmediatePropagation();
+			toggleRow(tr);
+		};
+		document.addEventListener("click", window.__songPickClick, true);
+
+		$("#select-page").off("click.songsel").on("click.songsel", function () {
+			$(".songs-table tr[value]").each(function () {
+				var key = $(this).attr("value");
+				if (key && !picked[key]) picked[key] = encodedOf(this);
+			});
+			refresh();
+		});
+
+		// A filter keystroke or page change swaps the rows: re-tick the ones still picked.
+		// SPA navigation re-runs this script: an observer left by an earlier run would
+		// keep re-painting rows from its own, empty, picks and undo every tap.
+		var swapTimer = null;
+		if (window.__songSelObserver) window.__songSelObserver.disconnect();
+		window.__songSelObserver = new MutationObserver(function () {
+			clearTimeout(swapTimer);
+			swapTimer = setTimeout(refresh, 30);
+		});
+		window.__songSelObserver.observe(document.querySelector(".app-main-box"), { childList: true, subtree: true });
+
+		$("#select-delete").off("click.songsel").on("click.songsel", function () {
+			var list = Object.keys(picked).map(function (k) { return picked[k]; }).filter(Boolean);
+			if (!list.length) return;
+			window.confirmAction({
+				title: "Excluir músicas",
+				message: "Excluir " + list.length + (list.length === 1 ? " música" : " músicas") + " da biblioteca?",
+				warning: window.translations.cannotBeUndone,
+				confirmLabel: "Excluir",
+				confirmIcon: "ph-trash",
+				danger: true
+			}).done(function () {
+				var ok = 0, failed = 0, i = 0;
+				$("#select-delete").prop("disabled", true).addClass("is-loading");
+				function next() {
+					if (i >= list.length) return finish();
+					$.ajax({ url: "{{ url_for('files.delete_file_api') }}?song=" + list[i++], type: "POST" })
+						.done(function () { ok++; })
+						.fail(function () { failed++; })
+						.always(next);
+				}
+				function finish() {
+					$("#select-delete").removeClass("is-loading");
+					if (ok) showNotification(ok + (ok === 1 ? " música excluída" : " músicas excluídas"), "is-warning");
+					if (failed) showNotification(failed + (failed === 1 ? " não foi excluída (na fila ou tocando?)" : " não foram excluídas (na fila ou tocando?)"), "is-danger");
+					setMode(false);
+					if (window.spaNavigation && window.spaNavigation.rerender) window.spaNavigation.rerender();
+					else window.location.reload();
+				}
+				next();
+			});
+		});
+	})();
+</script>
+{% endif %}
+{% endblock %}

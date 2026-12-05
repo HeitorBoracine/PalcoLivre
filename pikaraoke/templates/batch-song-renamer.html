@@ -1,0 +1,307 @@
+{% extends 'base.html' %} {% block scripts %}
+
+<script>
+	// The "load more" button lives outside the results, so it exists exactly once:
+	// it is shown or hidden, never re-created, and loading is a spinner on the
+	// button itself rather than a block that flashes in and out.
+	var RN_HEAD = '<div class="rn-head"><span>#</span><span>Atual</span><span>Sugerido</span><span></span></div>';
+
+	function setLoadMore(hasMore, page, songIndex) {
+		var $b = $("#load-more-songs");
+		$b.removeClass("is-loading").prop("disabled", false);
+		if (hasMore) {
+			$b.attr("data-page", page).attr("data-last-song-index", songIndex).show();
+		} else {
+			$b.hide();
+		}
+	}
+
+	function renderToRename(data, replace) {
+		if (replace) {
+			$("#loading").remove();
+			if (!data.count) {
+				$("#content-area").html('<div class="rn-empty"><i class="ph ph-check-circle"></i><p>Todos os títulos já estão padronizados.</p></div>');
+				setLoadMore(false);
+				return;
+			}
+			$("#content-area").html(RN_HEAD + '<table id="results-table" class="table songs-table rn-table"><tbody>' + data.rows + '</tbody></table>');
+		} else {
+			$("#results-table tbody").append(data.rows);
+		}
+		setLoadMore(data.has_more, data.page, data.song_index);
+	}
+
+	function fecthSongs(url){
+		$("#loading").show();
+		$("#load-more-songs").hide();
+		fetch(url)
+			.then((response) => response.json())
+			.then((data) => {
+				if (data.rows !== undefined) {
+					renderToRename(data, true);
+				} else {
+					// All-songs view: a ready-made, paginated block.
+					$("#loading").remove();
+					$("#content-area").html(data.html);
+				}
+			})
+			.catch((error) => {
+				$("#loading").hide();
+				alert(window.translations.errorLabel + ": " + error);
+			});
+	}
+
+	function fecthMoreSongs(url){
+		$("#load-more-songs").addClass("is-loading").prop("disabled", true);
+		fetch(url)
+			.then((response) => response.json())
+			.then((data) => renderToRename(data, false))
+			.catch((error) => {
+				$("#load-more-songs").removeClass("is-loading").prop("disabled", false);
+				alert(window.translations.errorLabel + ": " + error);
+			});
+	}
+
+
+	$(document).ready(function () {
+		if ({{ show_all_songs|lower }}) {
+			let url = "{{ url_for('batch_song_renamer.get_all_songs', page=page) }}"
+			fecthSongs(url);
+		} else {
+			let url = "{{ url_for('batch_song_renamer.get_songs_to_rename') }}"
+			fecthSongs(url);
+		}
+
+		$("#content-area").on("click", ".pagination-link", function(e){
+			e.preventDefault();
+			let page = $(this).text().trim();
+			let url = "{{ url_for('batch_song_renamer.get_all_songs', page=1) }}".replace(/\/\d+$/, "/" + page);
+			fecthSongs(url)
+		})
+
+		$("#load-more-songs").on("click", function(e){
+			if ($(this).hasClass("is-loading")) return;
+			let page = $(this).attr("data-page");
+			let lastSongIndex = $(this).attr("data-last-song-index");
+			let url = "{{ url_for('batch_song_renamer.get_songs_to_rename') }}?page=" + page + "&song_index=" + lastSongIndex
+			fecthMoreSongs(url)
+		})
+
+		$("#content-area").on("click", ".accept-change", function(e){
+			e.preventDefault();
+			let btn = $(this)
+			let newNameField = btn.closest('tr').find('.new-name')
+			let oldNameField = btn.closest('tr').find('.old-name')
+			let newName = newNameField.attr("data-new-name")
+
+			let newNameInputValue = newNameField.val();
+			let oldName = btn.attr("data-old-name");
+
+			$.post("{{ url_for('batch_song_renamer.rename_song') }}", {
+				new_name: newNameInputValue,
+				old_name: oldName,
+			})
+			.done(function(response) {
+				if (!response.success){
+					showNotification(response.message, response.categoryClass)
+				} else {
+					if (newNameInputValue == newName){
+						btn.attr("disabled", true);
+						newNameField.removeClass(["is-danger", "is-warning"]).addClass("is-success")
+					} else {
+						newNameField.addClass("success-border");
+					}
+					btn.attr("data-old-name", response["new_file_name"]);
+					oldNameField.text(newNameInputValue)
+					newNameField.val(newName)
+				}
+			})
+			.fail(function(error) {
+				console.error("Erro:", error);
+			});
+		})
+
+		$("#content-area").on("input", ".new-name", function(e){
+			let btn = $(this).closest('tr').find('.accept-change')
+			let input = $(this)
+
+			if (input.attr("data-new-name") == input.attr("data-old-name")){
+				if (input.val() != input.attr("data-new-name") && input.val() != input.attr("data-old-name")){
+					btn.attr("disabled", false);
+					input.removeClass(["is-success", "is-warning", "success-border"]).addClass("is-warning")
+				} else {
+					btn.attr("disabled", true);
+					input.removeClass(["is-danger", "is-warning"]).addClass("is-success")
+				}
+			}
+
+			if(input.attr("data-new-name") == "N/A" && input.val() != "N/A"){
+				input.removeClass(["is-danger"]).addClass("is-warning")
+				btn.attr("disabled", false);
+			} else if (input.attr("data-new-name") == "N/A"){
+				input.removeClass(["is-warning"]).addClass("is-danger")
+				btn.attr("disabled", true);
+			}
+		})
+
+
+	});
+</script>
+
+{% endblock %} {% block content %} {# MSG: Message about the wait for loading the songs #}
+<p class="mb-3 is-size-7 has-text-grey-light">
+	{% trans %}The loading process may take a few seconds, as the song titles are compared online. Loading time may vary based on your internet connection.{% endtrans %}
+</p>
+
+<div class="buttons has-addons are-small">
+	<a class="button {% if not show_all_songs %}is-info is-selected{% endif %}" href="{{ url_for('batch_song_renamer.browse') }}">
+		{# MSG: Toggle button showing only the songs whose name differs from the suggestion. #}
+		{% trans %}To rename{% endtrans %}
+	</a>
+	<a class="button {% if show_all_songs %}is-info is-selected{% endif %}" href="{{ url_for('batch_song_renamer.browse') }}?show_all_songs=true">
+		{# MSG: Toggle button showing every song with its suggested name. #}
+		{% trans %}All songs{% endtrans %}
+	</a>
+</div>
+
+<div id="loading">
+	<div class="skeleton-block is-flex is-justify-content-center is-align-items-center mb-3" style="height: 10rem">
+		<p class="has-text-white">
+			{# MSG: Message displaying that the songs are currently being loaded #} {% trans %}Loading songs...{% endtrans
+			%}
+		</p>
+	</div>
+</div>
+
+<div id="content-area"></div>
+
+<button id="load-more-songs" class="rn-more button is-fullwidth" type="button" style="display: none">
+	<span class="icon"><i class="ph ph-arrow-down"></i></span><span>Carregar mais músicas</span>
+</button>
+
+<style>
+	table {
+		table-layout: auto;
+	}
+
+	.rn-summary {
+		margin: 4px 0 12px;
+		font-size: 0.82rem;
+		color: #94a3b8;
+	}
+	.rn-summary strong { color: #ffd166; }
+
+	/* Each song is one compact row: number, current name, suggestion, button.
+	   Column titles sit once above the list instead of inside every row. */
+	.rn-table, .rn-table tbody { display: block; background: transparent !important; }
+	.rn-head,
+	.rn-table tr.rn-row {
+		display: grid;
+		grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 12px;
+	}
+	.rn-head {
+		padding: 0 12px 6px;
+		font-size: 0.64rem;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: #64748b;
+	}
+	.rn-head span:last-child { min-width: 84px; }
+	.rn-table tr.rn-row {
+		padding: 7px 12px;
+		margin-bottom: 6px;
+		border-radius: 12px;
+		background: #141826 !important;
+		border: 1px solid rgba(255, 255, 255, 0.07);
+	}
+	.rn-table td {
+		display: block;
+		border: 0 !important;
+		padding: 0 !important;
+		background: transparent !important;
+		min-width: 0;
+	}
+	.rn-table td.col-num {
+		width: 26px;
+		height: 26px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 8px;
+		background: rgba(255, 209, 102, 0.14) !important;
+		color: #ffd166;
+		font-size: 0.74rem;
+		font-weight: 800;
+	}
+	.rn-table td.col-old-name .old-name {
+		display: block;
+		font-size: 0.84rem;
+		line-height: 1.3;
+		overflow-wrap: anywhere;
+		color: #cbd5e1;
+	}
+	.rn-table .new-name { height: 32px; }
+	.rn-table .accept-change {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		border-radius: 10px;
+		height: 32px;
+		min-width: 84px;
+		padding: 0 12px;
+		font-weight: 700;
+		color: #4ade80 !important;
+		background: rgba(34, 197, 94, 0.14);
+		border: 1px solid rgba(34, 197, 94, 0.4);
+	}
+	.rn-table .accept-change .icon { margin: 0 !important; width: 1.1em; height: 1.1em; }
+	.rn-table .accept-change[disabled] {
+		opacity: 0.35;
+	}
+	.success-border {
+		border: 2px solid var(--bulma-success) !important;
+	}
+
+	@media screen and (max-width: 768px) {
+		.rn-head { display: none; }
+		/* Two lines: the current name, then the suggestion with its button. */
+		.rn-table tr.rn-row {
+			grid-template-columns: 26px minmax(0, 1fr) auto;
+			grid-template-areas: "num old old" "num new btn";
+			gap: 5px 10px;
+			padding: 8px 10px;
+		}
+		.rn-table td.col-num { grid-area: num; align-self: start; }
+		.rn-table td.col-old-name { grid-area: old; }
+		.rn-table td.col-new-name { grid-area: new; }
+		.rn-table td.col-btn { grid-area: btn; }
+		/* The button keeps only its tick, so the field gets the room. */
+		.rn-table .accept-change { min-width: 36px; width: 36px; padding: 0; }
+		.rn-table .accept-change > span:last-child { display: none; }
+		.rn-table .accept-change .icon { margin: 0 !important; }
+	}
+
+	.rn-more {
+		margin: 6px 0 0;
+		min-height: 46px;
+		border-radius: 14px !important;
+	}
+	.rn-empty {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 8px;
+		padding: 36px 16px;
+		border-radius: 16px;
+		background: #141826;
+		border: 1px dashed rgba(255, 255, 255, 0.14);
+		color: #94a3b8;
+	}
+	.rn-empty i { font-size: 2.2rem; color: #4ade80; }
+</style>
+
+{% endblock %}

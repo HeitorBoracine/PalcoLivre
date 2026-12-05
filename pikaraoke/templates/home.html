@@ -1,0 +1,941 @@
+{% extends 'base.html' %} {% block scripts %}
+<script>
+	var volume = {{ volume|default(0.85) }};
+
+	// The song the pending-state controls act on (the queue head, not yet playing).
+	var focusPendingFile = null;
+	// The cued song the key reveal has judged, so it fires once per song.
+	var keyRevealedFor = null;
+	// Duration of the song the bar is tracking, held between position ticks; null
+	// when nothing is playing or the duration is unknown (the bar then hides).
+	var npDuration = null;
+	// Whether the focus song is actually playing. Position beacons only move the
+	// bar then; a cued song has a length to show but no position, and the splash
+	// beacons its idle background video's position while one waits.
+	var npPlaying = false;
+	// Last position the bar drew, to tell a one-second tick from a seek or a song
+	// change (which must snap, not slide across the gap).
+	var lastBarPosition = 0;
+	var NP_SNAP_THRESHOLD = 2;
+	var isScrubbingBar = false;
+	var seekLockUntil = 0;
+	// Bar nodes, cached so the per-second ticks don't re-query them.
+	var npFill, npBar, npThumb, npElapsed, npRemaining;
+
+	// The heading a newcomer (or anyone on the idle lobby) sees; otherwise the
+	// heading is the playback state. Held here so joining can switch it without
+	// waiting for a now_playing event.
+	var welcomeHeading = {{ _('Welcome to %(name)s', name=site_title) | tojson }};
+	var currentStateTitle = "";
+	var currentStateLine = "";
+	var currentlyIdle = true;
+
+	// Ensure global socket exists
+	if (typeof window.socket === 'undefined') {
+		window.socket = io({ path: window.pikaraokeConfig.socketioPath });
+	}
+
+	// Server-embedded initial state so Palco renders the real state on Frame 1 (0ms welcome flash!)
+	var initialNowPlaying = {{ initial_now_playing | tojson if initial_now_playing is mapping else 'null' }};
+
+	function loadNowPlaying() {
+		$.get('{{ url_for("now_playing.now_playing") }}', function (data) {
+			window.__palcoLiveCache = window.__palcoLiveCache || {};
+			window.__palcoLiveCache.nowPlaying = data;
+			handleNowPlaying(data);
+		});
+	}
+
+	// Minutes and seconds, with an hours part only when a file needs one (a long
+	// background video, never a karaoke track). Unpadded minutes read better.
+	function formatTime(seconds) {
+		if (isNaN(seconds) || seconds < 0) return "0:00";
+		var total = Math.floor(seconds);
+		var hours = Math.floor(total / 3600);
+		var minutes = Math.floor((total % 3600) / 60);
+		var mm = hours ? String(minutes).padStart(2, "0") : String(minutes);
+		return (hours ? hours + ":" : "") + mm + ":" + String(total % 60).padStart(2, "0");
+	}
+
+	// Draw the bar. No duration -> an empty track at zero (a cued or unreadable
+	// song) so it is on screen before playback; snap past a jump (seed, song change,
+	// seek), else the 1s CSS transition carries the tick.
+	function renderBar(position, duration, snap) {
+		var clamped = duration ? Math.max(0, Math.min(position, duration)) : 0;
+		var ratio = duration ? clamped / duration : 0;
+		var snapNow = snap || !duration || Math.abs(clamped - lastBarPosition) > NP_SNAP_THRESHOLD;
+		if (snapNow) npFill.addClass("is-snapping");
+		npFill.css("transform", "scaleX(" + ratio + ")");
+		if (npThumb && npThumb.length) {
+			npThumb.css("left", (ratio * 100) + "%");
+		}
+		if (snapNow) {
+			npFill[0].offsetHeight; // commit the untransitioned value before re-enabling
+			npFill.removeClass("is-snapping");
+		}
+		npBar.attr("aria-valuenow", Math.round(clamped));
+		npElapsed.text(formatTime(clamped));
+		// Blank remaining until a duration is known, so the empty track reads as ready.
+		npRemaining.text(duration ? "-" + formatTime(duration - clamped) : "");
+		lastBarPosition = clamped;
+	}
+
+	// The focus slot is one song at one point in its life. Three states, each a
+	// test on the payload: a song playing, a song loading/cued, or nothing.
+	function handleNowPlaying(np) {
+		if (!np) return;
+		window.__palcoLiveCache = window.__palcoLiveCache || {};
+		window.__palcoLiveCache.nowPlaying = np;
+		var playing = !!np.now_playing;
+		var loading = !playing && !!np.loading_song;
+		var pending = !playing && !loading && !!np.up_next;
+		var idle = !playing && !loading && !np.up_next;
+		// Autoplay's ~2s gap between songs: a song is cued and arriving on its own.
+		var gap = (pending && np.autoplay) || loading;
+		// A song waiting on a manual Start (autoplay off).
+		var manualWait = pending && !np.autoplay;
+
+		focusPendingFile = np.up_next_file;
+
+		// A cued song already in a key got it from the singer's saved one, so the
+		// panel opens to show it. Once per song, so a collapse is not undone.
+		if (np.up_next_file !== keyRevealedFor) {
+			keyRevealedFor = np.up_next_file;
+			if (manualWait && np.up_next_transpose && !isAdvancedOpen()) {
+				setAdvancedOpen(true, true);
+			}
+		}
+
+		// The playback state in two registers: Title Case for when it is the main
+		// heading (a song is up and this device has joined), and a sentence for the
+		// secondary status line under the welcome. Idle is only ever the sub-line.
+		if (playing || gap) {
+			currentStateTitle = {{ _('Now Playing') | tojson }};
+			currentStateLine = {{ _('Now playing') | tojson }};
+		} else if (manualWait) {
+			currentStateTitle = {{ _('Ready to Start') | tojson }};
+			currentStateLine = {{ _('Ready to start') | tojson }};
+		} else {
+			currentStateTitle = {{ _('Nothing Playing') | tojson }};
+			currentStateLine = {{ _('Nothing is playing') | tojson }};
+		}
+		currentlyIdle = idle;
+		applyHeading();
+
+		// The focus song: the one playing, else the one about to play. Hidden only
+		// when idle, where the ways-in take the slot.
+		$("#focus-song").toggle(!idle);
+		if (playing) {
+			var html = `<p class="is-size-4 has-text-warning mb-1">${escapeHtml(np.now_playing)}</p>
+        <p class="has-text-text mb-0"><span class="icon is-text-size mr-1"><i class="ph ph-microphone-stage" title="Current singer"></i></span>${escapeHtml(np.now_playing_user)}</p>`;
+			if (np.now_playing_transpose != 0) {
+				html +=
+					// {# MSG: Label for display of how many semitones the song has been shifted. #}
+					"<span class='is-size-6 has-text-white'><b>" + {{ _('Key') | tojson }} + "</b>: " +
+					getSemitonesLabel(np.now_playing_transpose) +
+					"</span>";
+			}
+			$("#focus-song").html(html);
+		} else if (loading) {
+			$("#focus-song").html(
+				`<p class="is-size-4 has-text-warning mb-1">${escapeHtml(np.loading_song.title)}</p>` +
+				`<p class="has-text-text mb-0"><span class="icon is-text-size mr-1"><i class="ph ph-spinner pl-spin"></i></span>${escapeHtml(np.loading_song.user || '')} &bull; <span class="has-text-warning">Carregando vídeo...</span></p>`
+			);
+		} else if (pending) {
+			$("#focus-song").html(`<p class="is-size-4 has-text-warning mb-1">${escapeHtml(np.up_next)}</p>
+        <p class="has-text-text mb-0">
+          {# MSG: Title text for the icon marking the next person to sing. #}
+          <span class="icon is-text-size mr-1"><i class="ph ph-microphone-stage" title="{{ _('Next singer') | forceescape }}"></i></span>${escapeHtml(np.next_user)}</p>`);
+		}
+
+		// One control set fills the slot. Through the autoplay gap the transport
+		// stays mounted but inert (dimmed, non-interactive) so the box holds its
+		// height and does not flash as the song changes.
+		$("#focus-playing").toggle(playing || gap).toggleClass("is-inert", gap);
+		$("#focus-pending").toggle(manualWait);
+
+		// Quick actions stay visible in every state (playing, pending, or idle) so guests
+		// never lose access to Search, Library, Playlists, or Live Mic when a song starts.
+		$("#home-signpost").show();
+		// Live reactions, star voting, and TV comments only appear while a song is playing.
+		$("#party-live-box").toggle(playing);
+
+		// Progress bar: on screen whenever there is a focus song - an empty track
+		// before playback, filling once a position and duration arrive. Seed from
+		// the payload (snap, so it lands exact on a load or a song change); the live
+		// socket ticks it between seeds.
+		$("#np-progress").toggle(!idle);
+		// A playing song's live probed length; a cued one's stored length, if any.
+		npPlaying = playing;
+		npDuration = playing ? np.now_playing_duration : (pending ? np.up_next_duration : null);
+		renderBar(np.now_playing_position || 0, npDuration, true);
+
+		// Up Next. While playing, the queue head is the next song; while a song
+		// waits, the head is that song and the one after it is next.
+		var nextTitle = playing ? np.up_next : np.next_after;
+		var nextUser = playing ? np.next_user : np.next_after_user;
+		if (nextTitle) {
+			$("#up-next").html(`<p class="mb-1">${escapeHtml(nextTitle)}</p>
+        <p class="has-text-text mb-0">
+          {# MSG: Title text for the icon marking the next person to sing. #}
+          <span class="icon is-text-size mr-1"><i class="ph ph-microphone-stage" title="{{ _('Next singer') | forceescape }}"></i></span>${escapeHtml(nextUser)}</p>`);
+			$("#next-song").show();
+		} else {
+			$("#next-song").hide();
+		}
+
+		// Each key slider reflects its own song.
+		setTranspose("#transpose", "#semitones-label", np.now_playing_transpose);
+		setTranspose("#pending-transpose", "#pending-semitones-label", np.up_next_transpose);
+
+		// set the volume slider to the current volume
+		if (np.volume != volume) {
+			volume = np.volume;
+			console.log("setting volume to " + volume);
+			$("#volume-slider").val(volume);
+		}
+
+		// Paused: the button resumes rather than pauses.
+		if (window.isNowPlaying(np)) {
+			$("#pause-resume").removeClass("ph-play").addClass("ph-pause");
+		} else {
+			$("#pause-resume").removeClass("ph-pause").addClass("ph-play");
+		}
+	}
+
+	function isAdvancedOpen() {
+		return sessionStorage.getItem("homeAdvancedOpen") === "1";
+	}
+
+	function setAdvancedOpen(open, animate) {
+		sessionStorage.setItem("homeAdvancedOpen", open ? "1" : "0");
+		$(".js-show-advanced").attr("aria-expanded", open);
+		if (animate) {
+			$(".js-advanced-panel")[open ? "slideDown" : "slideUp"](120);
+		} else {
+			$(".js-advanced-panel").toggle(open);
+		}
+	}
+
+	function setTranspose(sliderSel, labelSel, semitones) {
+		$(sliderSel).val(semitones);
+		$(labelSel).html(getSemitonesLabel(semitones));
+	}
+
+	// The welcome shows on the idle lobby (where the screen would otherwise be bare)
+	// and to anyone who has not joined; the Join button only when not joined. When a
+	// song is up and this device has joined, the state rides the big heading instead.
+	function applyHeading() {
+		var joined = !!getUserCookie();
+		var showWelcome = !joined || currentlyIdle;
+		$("#newcomer").toggle(showWelcome);
+		$("#newcomer-join").toggle(!joined);
+		if (showWelcome) {
+			$("#page-heading").text(welcomeHeading);
+			$("#newcomer-state").text(currentStateLine);
+		} else {
+			$("#page-heading").text(currentStateTitle);
+		}
+	}
+
+	// base.html calls this the moment a name is set, from either Join button.
+	window.onIdentitySet = applyHeading;
+
+	$(function () {
+		npFill = $("#np-progress .np-bar-fill");
+		npBar = $("#np-progress .np-bar");
+		npThumb = $("#np-progress .np-bar-thumb");
+		npElapsed = $("#np-progress .np-elapsed");
+		npRemaining = $("#np-progress .np-remaining");
+
+		function sendSeek(seconds) {
+			if (!npPlaying || !npDuration) return;
+			var clamped = Math.max(0, Math.min(seconds, Math.max(0, npDuration - 0.5)));
+			seekLockUntil = Date.now() + 1200;
+			renderBar(clamped, npDuration, true);
+			$.post(window.pikaraokeConfig.basePath + "/api/seek/" + clamped.toFixed(1));
+		}
+
+		function secondsFromClientX(clientX) {
+			var el = npBar && npBar[0];
+			if (!el || !npDuration) return 0;
+			var rect = el.getBoundingClientRect();
+			if (!rect.width) return 0;
+			var ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+			return ratio * npDuration;
+		}
+
+		// Interactive progress bar: click or drag (mouse & touch) to jump to exact seconds!
+		var scrubTargetSec = 0;
+		var $scrubHit = $("#np-progress-hit");
+		if ($scrubHit.length) {
+			function startScrub(clientX) {
+				if (!npPlaying || !npDuration) return;
+				isScrubbingBar = true;
+				$scrubHit.addClass("is-scrubbing");
+				scrubTargetSec = secondsFromClientX(clientX);
+				renderBar(scrubTargetSec, npDuration, true);
+			}
+			function moveScrub(clientX) {
+				if (!isScrubbingBar || !npDuration) return;
+				scrubTargetSec = secondsFromClientX(clientX);
+				renderBar(scrubTargetSec, npDuration, true);
+			}
+			function endScrub() {
+				if (!isScrubbingBar) return;
+				isScrubbingBar = false;
+				$scrubHit.removeClass("is-scrubbing");
+				sendSeek(scrubTargetSec);
+			}
+
+			$scrubHit.on("mousedown", function (e) {
+				if (e.button !== 0) return;
+				e.preventDefault();
+				startScrub(e.clientX);
+			});
+			$(document).off("mousemove.npscrub").on("mousemove.npscrub", function (e) {
+				if (isScrubbingBar) moveScrub(e.clientX);
+			});
+			$(document).off("mouseup.npscrub").on("mouseup.npscrub", function () {
+				if (isScrubbingBar) endScrub();
+			});
+
+			$scrubHit.on("touchstart", function (e) {
+				if (!e.originalEvent.touches || !e.originalEvent.touches.length) return;
+				startScrub(e.originalEvent.touches[0].clientX);
+			});
+			$(document).off("touchmove.npscrub").on("touchmove.npscrub", function (e) {
+				if (!isScrubbingBar || !e.originalEvent.touches || !e.originalEvent.touches.length) return;
+				e.preventDefault();
+				moveScrub(e.originalEvent.touches[0].clientX);
+			});
+			$(document).off("touchend.npscrub touchcancel.npscrub").on("touchend.npscrub touchcancel.npscrub", function () {
+				if (isScrubbingBar) endScrub();
+			});
+		}
+
+		$("#seek-back").on("click", function () {
+			sendSeek(Math.max(0, lastBarPosition - 10));
+		});
+		$("#seek-fwd").on("click", function () {
+			if (!npDuration) return;
+			sendSeek(Math.min(npDuration - 0.5, lastBarPosition + 10));
+		});
+
+		// The faders toggle reveals the less-used controls. Its open state is
+		// remembered across SPA page swaps (which rebuild this content), and both
+		// states' toggles and panels move together off the one flag.
+		setAdvancedOpen(isAdvancedOpen(), false);
+		$(".js-show-advanced").on("click", function (e) {
+			e.preventDefault();
+			setAdvancedOpen(!isAdvancedOpen(), true);
+		});
+
+		$("#transpose").on("input", function () {
+			$("#semitones-label").html(getSemitonesLabel(this.value));
+		});
+		$("#pending-transpose").on("input", function () {
+			$("#pending-semitones-label").html(getSemitonesLabel(this.value));
+		});
+
+		$("#volume-slider").on(
+			"input",
+			debounce(function (event) {
+				const value = this.value;
+				$.post(window.pikaraokeConfig.basePath + "/api/volume/" + value);
+			}, 500)
+		);
+
+		function notifyKeyChanged(value) {
+			showNotification(
+				window.translations.keyChanged.replace("{label}", getSemitonesLabel(value)),
+				"is-success"
+			);
+		}
+
+		// Playing: transpose the current song, with a confirm because it restarts it.
+		$("#submit-transpose").click(function () {
+			var value = $("#transpose").val();
+			window.confirmAction({
+				title: window.translations.transposeTitle,
+				message: window.translations.confirmTranspose.replace("{label}", getSemitonesLabel(value)),
+				confirmLabel: window.translations.transposeAction,
+				confirmIcon: "ph-music-notes"
+			}).done(function () {
+				$.post(window.pikaraokeConfig.basePath + "/api/transpose/" + value)
+					.done(function () { notifyKeyChanged(value); });
+			}).always(function () {
+				// Slider springs back whether or not the change was made.
+				setTranspose("#transpose", "#semitones-label", 0);
+			});
+		});
+
+		// Pending: pre-set the cued song's key. Nothing is playing to restart, so
+		// no confirm, and it posts to the queue rather than the live transposer.
+		$("#submit-pending-transpose").click(function () {
+			var value = $("#pending-transpose").val();
+			$.post(window.pikaraokeConfig.basePath + "/api/queue/pitch?song="
+				+ encodeURIComponent(focusPendingFile) + "&semitones=" + value)
+				.done(function () { notifyKeyChanged(value); });
+		});
+
+		$("#pause-resume").click(function () {
+			$.post(window.pikaraokeConfig.basePath + "/api/pause");
+			togglePausePlayButton();
+		});
+
+		// Start the cued song in the key set on the pending slider, so the one
+		// transcode runs in the chosen key.
+		$("#start-song").click(function () {
+			var basePath = window.pikaraokeConfig.basePath;
+			var semitones = $("#pending-transpose").val();
+			$.post(basePath + "/api/queue/pitch?song="
+				+ encodeURIComponent(focusPendingFile) + "&semitones=" + semitones)
+				.always(function () {
+					$.post(basePath + "/api/play");
+				});
+		});
+
+		$("#vol-up").click(function () {
+			$.post(window.pikaraokeConfig.basePath + "/api/vol_up");
+		});
+
+		$("#vol-down").click(function () {
+			$.post(window.pikaraokeConfig.basePath + "/api/vol_down");
+		});
+
+		// Instant restart to exact 00:00 and play immediately (no slow modal friction!)
+		$("#restart").click(function () {
+			seekLockUntil = Date.now() + 1200;
+			if (npDuration) renderBar(0, npDuration, true);
+			$("#pause-resume").removeClass("ph-play").addClass("ph-pause");
+			$.post(window.pikaraokeConfig.basePath + "/api/restart");
+		});
+
+		// Playing: skipping stops a song mid-play, so it confirms first.
+		$("#skip").click(function () {
+			window.confirmAction({
+				title: window.translations.skipTitle,
+				message: window.translations.confirmSkipTrack,
+				confirmLabel: window.translations.skipAction,
+				confirmIcon: "ph-skip-forward"
+			}).done(function () {
+				$.post(window.pikaraokeConfig.basePath + "/api/skip");
+			});
+		});
+
+		// Pending: the cued song has not played, so skipping just drops it from the
+		// queue with no confirm, matching the queue page's delete.
+		$("#pending-skip").click(function () {
+			$.post(window.pikaraokeConfig.basePath + "/api/skip");
+		});
+
+		$(".js-semitones-info").click(function () {
+			showNotification(window.translations.semitonesInfo, "is-info", 10000);
+		});
+
+		function togglePausePlayButton() {
+			if ($("#pause-resume").hasClass("ph-pause")) {
+				$("#pause-resume").removeClass("ph-pause").addClass("ph-play");
+			} else {
+				$("#pause-resume").removeClass("ph-play").addClass("ph-pause");
+			}
+		}
+
+		// Render real playback state synchronously on Frame 1 (zero "Bem-vindo" flash!)
+		var seededNp = initialNowPlaying || (window.__palcoLiveCache && window.__palcoLiveCache.nowPlaying);
+		if (seededNp) {
+			handleNowPlaying(seededNp);
+		} else {
+			applyHeading();
+			loadNowPlaying();
+		}
+		//for pushed updates to now playing state
+		window.onPageSocket("now_playing", (np) => handleNowPlaying(np));
+		// The splash's video beacons its position to the room once a second; drive
+		// the bar from it between the coarser now_playing seeds.
+		window.onPageSocket("playback_position", function (position) {
+			if (isScrubbingBar || Date.now() < seekLockUntil) return;
+			if (npPlaying && npDuration) renderBar(position, npDuration, false);
+		});
+
+		document.addEventListener("visibilitychange", function () {
+			if (document.visibilityState === "visible") {
+				loadNowPlaying();
+				if (!window.socket.connected) {
+					// Reconnect the existing socket; io() would orphan base.html's handlers.
+					window.socket.connect();
+				}
+			}
+		});
+
+		{% if admin and mic_available %}
+		// Mic volume controls (live adjustment for enabled mics)
+		window.onPageSocket("mic_devices_state", function(devices) {
+			var enabled = devices.filter(function(d) { return d.enabled; });
+			if (enabled.length === 0) {
+				$(".mic-live-panel").hide();
+				return;
+			}
+			var list = $(".mic-live-list");
+			list.empty();
+			enabled.forEach(function(dev) {
+				var escaped = $('<span>').text(dev.label).html();
+				list.append(
+					'<div class="is-flex is-align-items-center mb-1">' +
+						'<span class="icon mr-1"><i class="ph ph-microphone-stage"></i></span>' +
+						'<span class="is-size-7 mr-2 is-truncated" style="min-width: 80px;">' + escaped + '</span>' +
+						'<input type="range" min="0" max="1" step="0.05" value="' + dev.volume + '" ' +
+							'class="mic-live-volume" data-device-id="' + dev.deviceId + '" data-label="' + escaped + '" ' +
+							'style="width: 100px;" />' +
+					'</div>'
+				);
+			});
+			$(".mic-live-panel").show();
+		});
+
+		window.onPageSocket("mic_update", function(data) {
+			if (!data.enabled) {
+				$(".mic-live-volume").filter(function() {
+					return $(this).data("device-id") === data.deviceId;
+				}).closest("div").remove();
+				if ($(".mic-live-list").children().length === 0) {
+					$(".mic-live-panel").hide();
+				}
+			} else {
+				var slider = $(".mic-live-volume").filter(function() {
+					return $(this).data("device-id") === data.deviceId;
+				});
+				if (slider.length) slider.val(data.volume);
+			}
+		});
+
+		$(document).on("input", ".mic-live-volume", debounce(function() {
+			var deviceId = $(this).data("device-id");
+			var label = $(this).data("label");
+			var volume = parseFloat($(this).val());
+			window.socket.emit("mic_update", {
+				deviceId: deviceId, label: label, enabled: true, volume: volume
+			});
+		}, 300));
+
+		// Request mic state on load
+		window.socket.emit("request_mic_devices");
+		{% endif %}
+
+		// --------------------------------------------------------------
+		// PalcoLivre Guest Live Interaction (Reactions, Votes, Comments)
+		// --------------------------------------------------------------
+		var myVoteStars = 0;
+		// Who a reaction or vote is aimed at: "" = everyone, or a singer's id.
+		var voteTarget = "";
+		var myVotesByTarget = {};
+		var mySingerId = "";
+		try { mySingerId = window.localStorage.getItem("pl_singer_id") || ""; } catch (e) {}
+
+		function paintStars() {
+			var n = myVotesByTarget[voteTarget] || 0;
+			$(".party-star-btn").each(function () {
+				$(this).toggleClass("is-active", parseInt($(this).data("stars"), 10) <= n);
+			});
+		}
+
+		function renderTargetChips(list) {
+			var $bar = $("#vote-target-bar");
+			if (!list || list.length < 2) {
+				voteTarget = "";
+				$bar.hide();
+				paintStars();
+				return;
+			}
+			if (voteTarget && !list.some(function (s) { return s.id === voteTarget; })) voteTarget = "";
+			var html = '<button type="button" class="vote-target-chip' + (voteTarget === "" ? " is-active" : "") + '" data-target="">Todos</button>';
+			list.forEach(function (s) {
+				html += '<button type="button" class="vote-target-chip' + (voteTarget === s.id ? " is-active" : "") +
+					'" data-target="' + escapeHtml(s.id) + '">' + escapeHtml(s.name) + '</button>';
+			});
+			$("#vote-target-chips").html(html);
+			$bar.show();
+		}
+
+		$("#vote-target-chips").on("click", ".vote-target-chip", function () {
+			voteTarget = String($(this).attr("data-target") || "");
+			$("#vote-target-chips .vote-target-chip").removeClass("is-active");
+			$(this).addClass("is-active");
+			paintStars();
+		});
+
+		window.onPageSocket("scoring_singers", function (list) {
+			list = Array.isArray(list) ? list : [];
+			renderTargetChips(list);
+			var mine = list.filter(function (s) { return s.id === mySingerId; })[0];
+			if (mine) {
+				$("#home-live-score-badge").show();
+				$("#home-live-score-val").text(mine.score || mine.live || 0);
+				$("#home-live-note-val").text(mine.note || "--");
+			}
+		});
+
+		// Stars and reactions only change the score in Party mode; in the others the
+		// score is the microphone alone, and the texts here say so.
+		var scoringMode = "party";
+		var lastVotes = null;
+
+		function applyModeTexts() {
+			var party = scoringMode === "party";
+			$("#badge-pos").text(party ? "+ pontos na nota" : "só na TV");
+			$("#badge-neu").text(party ? "0 pts · só na TV" : "só na TV");
+			$("#badge-neg").text(party ? "- pontos na nota" : "só na TV");
+			$("#vote-mode-note")
+				.text("Neste modo a nota vem só do microfone: estrelas e reações aparecem para todos, mas não mudam a nota.")
+				.toggle(!party);
+			renderHomeVotes(lastVotes);
+		}
+
+		function setScoringMode(m) {
+			scoringMode = m || "party";
+			applyModeTexts();
+		}
+
+		$.get(window.pikaraokeConfig.basePath + "/api/party/scoring/status", function (st) {
+			setScoringMode(st && st.mode);
+		});
+		window.onPageSocket("scoring_status", function (st) { setScoringMode(st && st.mode); });
+
+		function renderHomeVotes(v) {
+			lastVotes = v;
+			if (!v || !v.votes_count) {
+				$("#home-votes-info").text("Seja o primeiro a votar nesta apresentação!");
+			} else {
+				var inside = (scoringMode === "party" ? v.audience_score + " pts · " : "") + v.votes_count + " voto(s)";
+				$("#home-votes-info").text("Média da plateia: " + v.average_stars + " ★ (" + inside + ")");
+			}
+		}
+
+		function appendHomeComment(c) {
+			var $feed = $("#home-comments-feed");
+			$feed.prepend(
+				'<div class="party-chat-bubble"><strong class="has-text-warning">' +
+				escapeHtml(c.sender) + ':</strong> ' + escapeHtml(c.text) + '</div>'
+			);
+			$feed.children().slice(6).remove();
+		}
+
+		$.get(window.pikaraokeConfig.basePath + "/api/party/state", function (st) {
+			renderHomeVotes(st.votes);
+			$("#home-comments-feed").empty();
+			(st.comments || []).slice(-6).forEach(appendHomeComment);
+		});
+
+		window.onPageSocket("party_vote_update", renderHomeVotes);
+		window.onPageSocket("party_comment", appendHomeComment);
+		window.onPageSocket("party_comments_cleared", function () {
+			$("#home-comments-feed").empty();
+		});
+		window.onPageSocket("scoring_telemetry", function (t) {
+			if (mySingerId) return; // this phone's own card (scoring_singers) drives the badge
+			if (t.is_singing || t.overall_score > 0) {
+				$("#home-live-score-badge").show();
+				$("#home-live-score-val").text(t.overall_score || t.live_score || 0);
+				$("#home-live-note-val").text(t.note_name || "--");
+			}
+		});
+
+		$(".party-reaction-btn").on("click", function () {
+			var reaction = $(this).data("reaction");
+			var sender = getUserCookie() || "Convidado";
+			window.socket.emit("party_reaction", { reaction: reaction, sender: sender, target: voteTarget });
+		});
+
+		$(".party-star-btn").on("click", function () {
+			myVoteStars = parseInt($(this).data("stars"), 10);
+			myVotesByTarget[voteTarget] = myVoteStars;
+			paintStars();
+			var voter = getUserCookie() || "convidado";
+			window.socket.emit("party_vote", { stars: myVoteStars, voter: voter, target: voteTarget });
+			var who = voteTarget ? ($("#vote-target-chips .is-active").text() || "o cantor") : "";
+			showNotification("Você deu " + myVoteStars + " estrela(s)" + (who ? " para " + who : "") + "!", "is-warning", 2000);
+		});
+
+		$("#home-comment-form").on("submit", function (e) {
+			e.preventDefault();
+			var text = $("#home-comment-input").val().trim();
+			if (!text) return;
+			var sender = getUserCookie() || "Convidado";
+			window.socket.emit("party_comment", { text: text, sender: sender });
+			$("#home-comment-input").val("");
+		});
+	});
+</script>
+{% endblock %} {% block heading %}<span id="page-heading">{{ title }}</span>{% endblock %}
+
+{% block content %}
+
+{# The faders icon that reveals advanced_panel, sitting inline with the transport
+   rather than on its own line. Gated on the same features as the panel. #}
+{% macro advanced_toggle(pill=false) %}
+{% if is_transpose_enabled or mic_available %}
+{# MSG: Title text on the icon that reveals the key and microphone controls. #}
+{% if pill %}
+<span class="focus-audio-divider" aria-hidden="true"></span>
+<a class="js-show-advanced stage-audio-pill" aria-expanded="false" title="{{ _('Audio settings') }}">
+	<i class="ph ph-faders-horizontal"></i>
+	<span>Tom</span>
+</a>
+{% else %}
+<a class="js-show-advanced is-flex is-align-items-center ml-3" aria-expanded="false" title="{{ _('Audio settings') }}">
+	<span class="icon is-text-size"><i class="ph ph-faders-horizontal"></i></span>
+</a>
+{% endif %}
+{% endif %}
+{% endmacro %}
+
+{# The key + mic controls, shared by both boxes. prefix namespaces the key
+   control's ids per state; gated adds the owner-start seam. #}
+{% macro advanced_panel(prefix="", gated=false) %}
+{% if is_transpose_enabled or mic_available %}
+<div class="js-advanced-panel" style="display: none">
+	<hr />
+	{% if is_transpose_enabled %}
+	{% if gated %}<div class="focus-gate" data-gate="key">{% endif %}
+	<div class="is-flex is-justify-content-space-between is-align-items-center">
+		{# MSG: Title of a control to change the key/pitch of the playing song. #}
+		<h5 class="mb-0">{% trans %}Change key{% endtrans %}</h5>
+		<span class="icon-text is-size-6 has-text-weight-bold">
+			<span id="{{ prefix }}semitones-label"></span>
+			<a class="js-semitones-info"><span class="icon"><i class="ph ph-info" title="Info"></i></span></a>
+		</span>
+	</div>
+	<div class="is-flex mt-3">
+		<input type="range" min="-12" max="12" value="0" class="transpose-slider" id="{{ prefix }}transpose" style="width: 100%" />
+		<button id="submit-{{ prefix }}transpose" class="button is-small" style="margin-left: 10px">
+			{# MSG: Label on the button to confirm the change in key/pitch of the playing song. #} {% trans %}Change{% endtrans %}
+		</button>
+	</div>
+	{% if gated %}</div>{% endif %}
+	{% endif %}
+
+	{# Mic volume is state-independent; class not id so both panels share the handlers. #}
+	{% if mic_available %}
+	<div class="mic-live-panel" style="display: none">
+		{% if is_transpose_enabled %}<hr />{% endif %}
+		<h5>{% trans %}Microphones{% endtrans %}</h5>
+		<div class="mic-live-list"></div>
+	</div>
+	{% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{# The focus slot: one song, always in the same place, moving through its
+   lifecycle. Not a nested .box - base.html already wraps the page in one, so the
+   content aligns to the same left edge as the heading and every other page. When
+   idle it holds the ways-in instead of tearing down. #}
+<div id="focus-slot">
+	<div class="stage-hero-card">
+		<div id="newcomer" style="display: none">
+			<a class="button is-primary is-fullwidth mb-3 js-open-identity" id="newcomer-join">
+				<span class="icon"><i class="ph ph-user-circle"></i></span>
+				{# MSG: Button a guest taps to give their name and join in. #}
+				<span>{% trans %}Join in to sing{% endtrans %}</span>
+			</a>
+			<p id="newcomer-state" class="is-size-6 has-text-grey-light mb-2"></p>
+		</div>
+
+		<div id="focus-song"><p class="is-size-4 has-text-warning mb-1">&nbsp;</p></div>
+
+		<div id="np-progress" class="mt-3" style="display: none">
+			<div id="np-progress-hit" class="np-progress-hit{% if admin %} is-seekable{% endif %}">
+				<div class="np-bar" role="progressbar" aria-valuemin="0" aria-valuenow="0">
+					<div class="np-bar-fill"></div>
+					{% if admin %}<div class="np-bar-thumb"></div>{% endif %}
+				</div>
+			</div>
+			<div class="np-times is-size-7 has-text-grey-light">
+				<span class="np-elapsed">0:00</span>
+				<span class="np-remaining">-0:00</span>
+			</div>
+		</div>
+
+		<div id="focus-playing" style="display: none">
+			{% if admin %}
+			<div class="mt-4">
+				<div class="focus-transport focus-transport-stack">
+					<div class="focus-transport-main">
+						{# MSG: Title attribute on the button to restart the current song. #}
+						<a title="Começar do 00:00" id="restart" class="stage-transport-btn"><span class="icon is-text-size"><i class="ph ph-arrow-counter-clockwise"></i></span></a>
+						<a title="Voltar 10 segundos" id="seek-back" class="stage-transport-btn"><span class="icon is-text-size"><i class="ph ph-rewind"></i></span></a>
+						{# MSG: Title attribute on the button to play or pause the current song. #}
+						<a title="{{ _('Play/Pause') }}" class="stage-transport-btn is-main"><span class="icon is-text-size"><i id="pause-resume" class="ph ph-pause"></i></span></a>
+						<a title="Avançar 10 segundos" id="seek-fwd" class="stage-transport-btn"><span class="icon is-text-size"><i class="ph ph-fast-forward"></i></span></a>
+						{# MSG: Title attribute on the button to skip to the next song. #}
+						<a title="{{ _('Stop current song') }}" id="skip" class="stage-transport-btn"><span class="icon is-text-size"><i class="ph ph-skip-forward"></i></span></a>
+					</div>
+					<div class="focus-transport-audio">
+						<div class="focus-volume-group">
+							<span class="focus-volume-btn"><i id="vol-down" class="ph ph-speaker-low"></i></span>
+							<input
+								type="range"
+								min="0"
+								max="1"
+								value="{{ volume|default(0.85) }}"
+								step="0.025"
+								id="volume-slider"
+								aria-label="Volume"
+							/>
+							<span class="focus-volume-btn"><i id="vol-up" class="ph ph-speaker-high"></i></span>
+						</div>
+						{{ advanced_toggle(pill=true) }}
+					</div>
+				</div>
+
+				{{ advanced_panel() }}
+			</div>
+			{% endif %}
+		</div>
+
+		{% if admin %}
+		<div id="focus-pending" style="display: none">
+			<div class="mt-4">
+				<div class="focus-pending-actions is-flex is-align-items-center is-justify-content-space-between">
+					<div class="buttons mb-0">
+						<div class="focus-gate" data-gate="start">
+							{# MSG: Button that starts the song waiting to play. #}
+							<button id="start-song" class="button is-primary">
+								<span class="icon"><i class="ph ph-play"></i></span><span>{% trans %}Start{% endtrans %}</span>
+							</button>
+						</div>
+						<div class="focus-gate" data-gate="skip">
+							{# MSG: Button that drops the waiting song without playing it. #}
+							<button id="pending-skip" class="button">
+								<span class="icon"><i class="ph ph-skip-forward"></i></span><span>{% trans %}Skip{% endtrans %}</span>
+							</button>
+						</div>
+					</div>
+					<span class="is-size-5 is-flex">{{ advanced_toggle() }}</span>
+				</div>
+
+				{{ advanced_panel(prefix="pending-", gated=true) }}
+			</div>
+		</div>
+		{% endif %}
+
+		{% set song_count_display = "{:,}".format(song_count) %}
+		{% set _home_show_lib = show_local_library if show_local_library is defined else true %}
+		<div id="home-signpost">
+			<div id="home-action-grid" class="stage-action-grid{% if not _home_show_lib %} is-three-tiles{% endif %}">
+				<a class="stage-action-tile is-featured" href="{{ url_for('search.search') }}">
+					<i class="ph ph-magnifying-glass tile-icon"></i>
+					<span class="tile-title">{% trans %}Add a song{% endtrans %}</span>
+					<span class="tile-sub">Buscar no YouTube</span>
+				</a>
+				<a id="home-browse-tile" class="stage-action-tile{% if not _home_show_lib %} is-hidden{% endif %}" href="{{ url_for('files.browse') }}">
+					<i class="ph ph-vinyl-record tile-icon"></i>
+					<span class="tile-title">{% trans %}Songs{% endtrans %}</span>
+					<span class="tile-sub">{% trans count=song_count_display %}Choose from {{ count }} songs{% endtrans %}</span>
+				</a>
+				<a class="stage-action-tile" href="{{ url_for('party.playlists') }}">
+					<i class="ph ph-playlist tile-icon"></i>
+					<span class="tile-title">Playlists</span>
+					<span class="tile-sub">Listas da festa</span>
+				</a>
+				<a class="stage-action-tile" href="{{ url_for('party.mic') }}">
+					<i class="ph ph-microphone tile-icon"></i>
+					<span class="tile-title">Microfone</span>
+					<span class="tile-sub">Pontuar com a voz</span>
+				</a>
+			</div>
+		</div>
+
+		<div id="next-song" style="display: none">
+			<hr class="my-3" />
+			<p class="is-size-7 has-text-grey-light has-text-weight-semibold mb-1">{# MSG: Title for the section displaying the next song to be played. #} {% trans %}Next song{% endtrans %}</p>
+			<div id="up-next" class="has-text-warning mb-0"></div>
+		</div>
+	</div>
+
+	<div id="party-live-box" class="box has-background-dark mt-4" style="display: none">
+		<div class="is-flex is-justify-content-space-between is-align-items-center mb-3">
+			<h3 class="subtitle is-6 has-text-warning has-text-weight-bold mb-0">
+				<span class="icon mr-1"><i class="ph ph-sparkle"></i></span> Interagir ao Vivo
+			</h3>
+			<span id="home-live-score-badge" class="tag is-success is-light is-rounded" style="display: none;">
+				🎤 <strong id="home-live-note-val">--</strong> · <strong id="home-live-score-val">0</strong> pts
+			</span>
+		</div>
+
+		{# Only when two or more people sing at once: who the reactions and stars go to. #}
+		<div id="vote-target-bar" class="vote-target-bar" style="display: none">
+			<span class="vote-target-label">Para quem?</span>
+			<div id="vote-target-chips" class="vote-target-chips"></div>
+		</div>
+
+		<div class="reaction-group">
+			<div class="reaction-group-header is-positive">
+				<span>Positivas</span>
+				<span class="reaction-group-badge" id="badge-pos">+ pontos na nota</span>
+			</div>
+			<div class="party-reaction-grid">
+				<button type="button" class="party-reaction-btn is-positive" data-reaction="fire"><span class="r-emoji">🔥</span><span class="r-label">Mandou bem</span></button>
+				<button type="button" class="party-reaction-btn is-positive" data-reaction="clap"><span class="r-emoji">👏</span><span class="r-label">Aplausos</span></button>
+				<button type="button" class="party-reaction-btn is-positive" data-reaction="heart"><span class="r-emoji">❤️</span><span class="r-label">Amei</span></button>
+				<button type="button" class="party-reaction-btn is-positive" data-reaction="star"><span class="r-emoji">🌟</span><span class="r-label">Show!</span></button>
+			</div>
+		</div>
+
+		<div class="reaction-group">
+			<div class="reaction-group-header is-neutral">
+				<span>Neutras</span>
+				<span class="reaction-group-badge" id="badge-neu">0 pts · só na TV</span>
+			</div>
+			<div class="party-reaction-grid">
+				<button type="button" class="party-reaction-btn is-neutral" data-reaction="laugh"><span class="r-emoji">😂</span><span class="r-label">Haha</span></button>
+				<button type="button" class="party-reaction-btn is-neutral" data-reaction="mindblown"><span class="r-emoji">🤯</span><span class="r-label">Chocado</span></button>
+				<button type="button" class="party-reaction-btn is-neutral" data-reaction="beer"><span class="r-emoji">🍺</span><span class="r-label">Saúde!</span></button>
+				<button type="button" class="party-reaction-btn is-neutral" data-reaction="mic"><span class="r-emoji">🎤</span><span class="r-label">Solta a voz</span></button>
+			</div>
+		</div>
+
+		<div class="reaction-group mb-4">
+			<div class="reaction-group-header is-negative">
+				<span>Negativas</span>
+				<span class="reaction-group-badge" id="badge-neg">- pontos na nota</span>
+			</div>
+			<div class="party-reaction-grid">
+				<button type="button" class="party-reaction-btn is-negative" data-reaction="thumbsdown"><span class="r-emoji">👎</span><span class="r-label">Desafinou</span></button>
+				<button type="button" class="party-reaction-btn is-negative" data-reaction="tomato"><span class="r-emoji">🍅</span><span class="r-label">Tomate!</span></button>
+				<button type="button" class="party-reaction-btn is-negative" data-reaction="boo"><span class="r-emoji">😤</span><span class="r-label">Vaia!</span></button>
+				<button type="button" class="party-reaction-btn is-negative" data-reaction="earplug"><span class="r-emoji">🙉</span><span class="r-label">Ai ouvido!</span></button>
+			</div>
+		</div>
+
+		<div class="party-rate-head mb-2">
+			<p class="party-rate-title mb-0">Avalie quem está cantando:</p>
+			<span id="home-votes-info" class="party-rate-info"></span>
+		</div>
+		<p id="vote-mode-note" class="vote-mode-note" style="display: none"></p>
+		<div class="party-stars-bar mb-4">
+			<button type="button" class="party-star-btn" data-stars="1" aria-label="1 estrela">★</button>
+			<button type="button" class="party-star-btn" data-stars="2" aria-label="2 estrelas">★</button>
+			<button type="button" class="party-star-btn" data-stars="3" aria-label="3 estrelas">★</button>
+			<button type="button" class="party-star-btn" data-stars="4" aria-label="4 estrelas">★</button>
+			<button type="button" class="party-star-btn" data-stars="5" aria-label="5 estrelas">★</button>
+		</div>
+
+		<form id="home-comment-form" class="mb-3">
+			<div class="field has-addons">
+				<div class="control is-expanded">
+					<input id="home-comment-input" class="input" type="text" maxlength="140" placeholder="Mandar recado na tela da TV..." />
+				</div>
+				<div class="control">
+					<button id="home-comment-send" type="submit" class="button is-primary" aria-label="Enviar recado">
+						<span class="icon"><i class="ph ph-paper-plane-right"></i></span>
+					</button>
+				</div>
+			</div>
+		</form>
+		<div id="home-comments-feed" style="max-height: 150px; overflow-y: auto;"></div>
+	</div>
+</div>
+
+{% endblock %}

@@ -1,0 +1,235 @@
+{% extends 'base.html' %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/browser-mic.js') }}"></script>
+<script>
+  var palcoHttpsPort = {{ https_port | tojson }};
+  var unlockHoldTimer = null;
+
+  function checkSecureMicContext() {
+    var isLocalhost = ["localhost", "127.0.0.1", "[::1]"].indexOf(window.location.hostname) >= 0;
+    var isSecure = window.isSecureContext || window.location.protocol === "https:" || isLocalhost;
+
+    if (!isSecure) {
+      if (palcoHttpsPort) {
+        var targetUrl = "https://" + window.location.hostname + ":" + palcoHttpsPort + window.location.pathname;
+        // Automatically switch to HTTPS without requiring an extra click
+        window.location.replace(targetUrl);
+        return;
+      }
+      $("#mic-https-card").show();
+      $("#toggle-browser-mic").hide();
+      $("#mic-open-https-btn").hide();
+    } else {
+      $("#mic-https-card").hide();
+      $("#toggle-browser-mic").show();
+    }
+  }
+
+  function bindMicUiCallback(micInstance) {
+    micInstance.onFrame = function (frame) {
+      $("#mic-note").text(frame.note_name || "--");
+      $("#mic-hz").text(frame.pitch_hz ? frame.pitch_hz + " Hz" : "Silêncio");
+      $("#mic-conf").text(Math.round((frame.confidence || 0) * 100) + "%");
+      var pct = Math.min(100, Math.round((frame.rms || 0) * 500));
+      $("#mic-level-fill").css("width", pct + "%");
+      $("#mic-tuner-ring").toggleClass("is-live", frame.rms > 0.015);
+      $("#pocket-lock-note").text(frame.note_name || "--");
+    };
+  }
+
+  function setMicActiveButton(isActive) {
+    var $btn = $("#toggle-browser-mic");
+    if (isActive) {
+      $btn
+        .removeClass("is-success")
+        .addClass("is-danger")
+        .html('<span class="icon"><i class="ph ph-stop-circle"></i></span><span>Parar Microfone</span>');
+      $("#mic-status-tag").removeClass("is-dark").addClass("is-success").text("Captando voz ao vivo");
+      $("#mic-pocket-lock-btn").show();
+    } else {
+      $btn
+        .removeClass("is-danger")
+        .addClass("is-success")
+        .html('<span class="icon"><i class="ph ph-microphone"></i></span><span>Ativar Microfone</span>');
+      $("#mic-status-tag").removeClass("is-success").addClass("is-dark").text("Desligado");
+      $("#mic-tuner-ring").removeClass("is-live");
+      $("#mic-level-fill").css("width", "0%");
+      $("#mic-pocket-lock-btn").hide();
+      closePocketLock();
+    }
+    if (typeof window.syncTopbarMicIndicator === "function") {
+      window.syncTopbarMicIndicator(isActive);
+    }
+  }
+
+  function openPocketLock() {
+    $("#mic-pocket-lock").addClass("is-active");
+    $("body").css("overflow", "hidden");
+    if (window.__palcoBrowserMic) {
+      window.__palcoBrowserMic.requestWakeLock();
+    }
+  }
+
+  function closePocketLock() {
+    $("#mic-pocket-lock").removeClass("is-active");
+    $("body").css("overflow", "");
+    if (window.__palcoBrowserMic) {
+      window.__palcoBrowserMic.releaseWakeLock();
+    }
+  }
+
+  if (!window.__palcoMicUnloadBound) {
+    window.__palcoMicUnloadBound = true;
+    window.addEventListener("beforeunload", function () {
+      if (window.__palcoBrowserMic && window.__palcoBrowserMic.active) {
+        window.__palcoBrowserMic.stop();
+      }
+    });
+  }
+
+  $(function () {
+    checkSecureMicContext();
+
+    if (window.__palcoBrowserMic && window.__palcoBrowserMic.active) {
+      bindMicUiCallback(window.__palcoBrowserMic);
+      setMicActiveButton(true);
+    } else {
+      setMicActiveButton(false);
+    }
+
+    $("#toggle-browser-mic").on("click", async function () {
+      if (window.__palcoBrowserMic && window.__palcoBrowserMic.active) {
+        window.__palcoBrowserMic.stop();
+        window.__palcoBrowserMic = null;
+        setMicActiveButton(false);
+        return;
+      }
+
+      var mic = new PalcoBrowserMic(window.socket, null);
+      bindMicUiCallback(mic);
+
+      try {
+        await mic.start();
+        window.__palcoBrowserMic = mic;
+        setMicActiveButton(true);
+        showNotification("Microfone ativado! Continua pontuando mesmo mudando de aba.", "is-success");
+      } catch (err) {
+        window.__palcoBrowserMic = null;
+        setMicActiveButton(false);
+        showNotification(err.message || "Não foi possível ativar o microfone.", "is-danger", 8000);
+      }
+    });
+
+    $("#mic-pocket-lock-btn").on("click", function () {
+      openPocketLock();
+    });
+
+    // Hold for 0.8s to unlock Pocket Mode (prevents accidental touches while singing!)
+    function startUnlockHold(e) {
+      e.preventDefault();
+      var $btn = $("#mic-pocket-unlock-btn");
+      $btn.addClass("is-holding");
+      clearTimeout(unlockHoldTimer);
+      unlockHoldTimer = setTimeout(function () {
+        $btn.removeClass("is-holding");
+        closePocketLock();
+      }, 800);
+    }
+    function cancelUnlockHold() {
+      clearTimeout(unlockHoldTimer);
+      $("#mic-pocket-unlock-btn").removeClass("is-holding");
+    }
+
+    $("#mic-pocket-unlock-btn")
+      .on("mousedown touchstart", startUnlockHold)
+      .on("mouseup mouseleave touchend touchcancel", cancelUnlockHold);
+
+    window.onPageSocket("scoring_telemetry", function (t) {
+      $("#mic-live-score").text(t.live_score || 0);
+      $("#mic-overall-score").text(t.overall_score || 0);
+      $("#mic-streak").text(t.streak || 0);
+      $("#pocket-lock-score").text(t.live_score || 0);
+    });
+  });
+</script>
+{% endblock %}
+
+{% block content %}
+<!-- Smart HTTPS Unlock Card shown automatically on mobile HTTP Wi-Fi -->
+<div id="mic-https-card" class="box has-background-dark mb-4" style="display: none; border-color: rgba(255, 209, 102, 0.45) !important;">
+  <div class="has-text-centered mb-3">
+    <span class="tag is-warning is-rounded mb-2">🔒 Liberação do Microfone no Celular</span>
+    <h2 class="title is-5 has-text-white mb-2">Ative o Modo Seguro (HTTPS)</h2>
+    <p class="is-size-7 has-text-grey-light">
+      Por segurança, o Chrome e o Safari só liberam o microfone do celular pelo Wi-Fi quando a página abre em <strong>HTTPS</strong>.
+    </p>
+  </div>
+
+  <a id="mic-open-https-btn" href="#" class="button is-success is-fullwidth is-medium mb-3">
+    <span class="icon"><i class="ph ph-lock-key-open"></i></span>
+    <span>Abrir Modo Seguro (HTTPS)</span>
+  </a>
+
+  <div class="notification is-black is-size-7 p-3 mb-0" style="border-radius: 12px;">
+    <p class="has-text-warning has-text-weight-bold mb-1">Como aceitar o certificado local (só 1 vez):</p>
+    <p class="mb-1">1. Toque no botão verde acima (<code id="mic-https-url-preview"></code>).</p>
+    <p class="mb-1">2. Se aparecer <em>"Sua conexão não é particular"</em>, toque em <strong>Avançado</strong> → <strong>Ir para o site</strong>.</p>
+    <p class="mb-0">3. Pronto! O microfone do celular fica liberado na hora (o servidor é o seu próprio notebook na sua rede de casa).</p>
+  </div>
+</div>
+
+<div class="box has-background-dark has-text-centered">
+  <span id="mic-status-tag" class="tag is-dark is-rounded mb-4">Desligado</span>
+
+  <div id="mic-tuner-ring" class="mic-tuner-ring">
+    <span id="mic-note" class="is-size-1 has-text-weight-extrabold has-text-success" style="line-height: 1;">--</span>
+    <span id="mic-hz" class="is-size-7 has-text-grey-light mt-1">Aguardando voz</span>
+  </div>
+
+  <button id="toggle-browser-mic" class="button is-success is-medium is-fullwidth mb-3">
+    <span class="icon"><i class="ph ph-microphone"></i></span>
+    <span>Ativar Microfone</span>
+  </button>
+
+  <button id="mic-pocket-lock-btn" type="button" class="button is-dark is-small is-fullwidth mb-4" style="display: none;">
+    <span class="icon"><i class="ph ph-lock"></i></span>
+    <span>Travar toques na tela (para segurar cantando)</span>
+  </button>
+
+  <div class="columns is-mobile mb-2">
+    <div class="column">
+      <p class="is-size-7 has-text-grey-light mb-1">Nota Ao Vivo</p>
+      <p id="mic-live-score" class="title is-3 has-text-warning mb-0">0</p>
+    </div>
+    <div class="column">
+      <p class="is-size-7 has-text-grey-light mb-1">Média</p>
+      <p id="mic-overall-score" class="title is-3 has-text-white mb-0">0</p>
+    </div>
+    <div class="column">
+      <p class="is-size-7 has-text-grey-light mb-1">Firmeza</p>
+      <p id="mic-conf" class="title is-3 has-text-info mb-0">0%</p>
+    </div>
+  </div>
+  <p class="is-size-7 has-text-grey-light mb-3">🔥 Combo atual: <strong id="mic-streak">0</strong>x</p>
+
+  <div style="background: rgba(255,255,255,0.1); height: 10px; border-radius: 99px; overflow: hidden;">
+    <div id="mic-level-fill" style="height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #ffd166, #f43f5e); transition: width 0.08s linear;"></div>
+  </div>
+</div>
+
+<!-- Touch-Lock / Pocket Mode overlay (ultra-dim OLED black, blocks accidental touches while singing) -->
+<div id="mic-pocket-lock" class="mic-pocket-lock" role="dialog" aria-modal="true" aria-label="Tela travada contra toques">
+  <div class="mic-pocket-lock-inner">
+    <span class="tag is-dark is-rounded mb-3" style="opacity: 0.75;">
+      <i class="ph ph-microphone has-text-success mr-1"></i> Microfone pontuando
+    </span>
+    <div id="pocket-lock-note" class="is-size-1 has-text-weight-bold has-text-success" style="opacity: 0.55; line-height: 1;">--</div>
+    <p class="is-size-6 has-text-grey mt-2 mb-5">Nota: <strong id="pocket-lock-score" class="has-text-warning">0</strong></p>
+    <button id="mic-pocket-unlock-btn" type="button" class="button is-dark is-rounded">
+      <span class="icon"><i class="ph ph-lock-open"></i></span>
+      <span>Segure para destravar</span>
+    </button>
+  </div>
+</div>
+{% endblock %}

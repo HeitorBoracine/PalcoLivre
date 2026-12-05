@@ -1,0 +1,36 @@
+*.pyc
+*.swp
+.venv/
+.venv*
+/.vscode/
+__pycache__/
+dist/
+build/
+songs/
+qrcode.png
+.DS_Store
+*.ini
+docker-compose.yml
+/.idea/
+.coverage
+.claude/
+/logs
+
+# Compiled translation files (generated from .po files at startup)
+*.mo
+
+# Briefcase build artifacts
+*.briefcase.toml
+
+# JS test toolchain
+node_modules/
+coverage/
+
+# Script output
+scripts/itunes_report.csv
+
+# PalcoLivre: local songs and update scratch
+musicas/
+.update/
+.update_backup/
+.pytest_cache/

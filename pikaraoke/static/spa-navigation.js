@@ -1,0 +1,867 @@
+/**
+ * SPA (Single Page Application) Navigation System for Pikaraoke
+ * Enables dynamic content loading without full page refreshes
+ */
+
+(function() {
+    'use strict';
+
+    // Configuration
+    const config = {
+        contentSelector: '.box',
+        linkSelector: 'a[href]', // Intercept all links, not just navbar
+        scrollBehavior: 'smooth'
+    };
+
+    /**
+     * Highlight the nav bar item for a path. Every item's id is its first path
+     * segment ("/browse/rock" -> "browse"), so a new page needs no change here.
+     * Strips the reverse proxy base path first, so callers can pass a raw
+     * location. Shared with base.html, which highlights on a full page load.
+     * @param {string} path - Path without a query string
+     */
+    window.highlightNavItem = function (path) {
+        const basePath = window.pikaraokeConfig.basePath;
+        if (basePath && path.startsWith(basePath)) {
+            path = path.substring(basePath.length) || '/';
+        }
+        const segment = path === '/' ? 'home' : path.split('/')[1];
+
+        $('.navbar-item, .app-tab-item').removeClass('is-active');
+
+        // Nav ids are plain words. A path segment that is not one belongs to no
+        // nav item, and interpolated into a selector it would throw out of
+        // querySelectorAll and abandon the rest of the caller.
+        if (/^[\w-]+$/.test(segment)) {
+            $('#' + segment).addClass('is-active');
+            $('.app-tab-item[data-tab="' + segment + '"]').addClass('is-active');
+        }
+    };
+
+    /**
+     * Navigate to `url` by POST, so a cross-site link cannot fire the route.
+     * A POST form action keeps its query string, so pass the href unchanged.
+     */
+    window.postNavigate = function (url) {
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = url;
+        document.body.appendChild(form);
+        form.submit();
+    };
+
+    // State management
+    let isNavigating = false;
+    let currentPath = window.location.pathname + window.location.search;
+    let loadedResources = new Set(); // Track loaded external resources
+    let isInitialized = false; // Prevent multiple initializations
+
+    // Page-scoped socket listeners, dropped on the next navigation. The SPA
+    // re-runs each page's script, so a plain bind would stack duplicates.
+    let pageSocketSubs = [];
+
+    // Subscribe to a socket event for the current page only. base.html's
+    // permanent handlers use window.socket.on instead.
+    window.onPageSocket = function (event, handler) {
+        window.socket.on(event, handler);
+        pageSocketSubs.push([event, handler]);
+        return handler;
+    };
+
+    // One source of truth for the now-playing indicator the home, queue and
+    // history pages each draw: a song is playing when one is loaded and not paused.
+    window.isNowPlaying = function (np) {
+        return !!(np && np.now_playing && !np.is_paused);
+    };
+
+    // Reusable clickable text-prompt over #text-prompt-modal. Resolves a
+    // $.Deferred with the trimmed input on save, rejects on cancel/Escape/
+    // background. $.Deferred not a Promise: cancel is normal, and a rejected
+    // Promise with no .catch() logs on every dismissal.
+    window.promptForText = function (opts) {
+        opts = opts || {};
+        const d = $.Deferred();
+        const $modal = $('#text-prompt-modal');
+        if (!$modal.length) {
+            // No dialog on this page (the chromeless splash renders none).
+            return d.reject();
+        }
+        const $input = $('#text-prompt-input');
+        const $ok = $('#text-prompt-ok');
+        const $secondary = $('#text-prompt-secondary');
+
+        $('#text-prompt-title').text(opts.title || '');
+        $('#text-prompt-message').text(opts.message || '').toggleClass('is-hidden', !opts.message);
+        $('#text-prompt-label').text(opts.label || '').toggleClass('is-hidden', !opts.label);
+        $('#text-prompt-help').text(opts.help || '').toggleClass('is-hidden', !opts.help);
+        $input.val(opts.value || '').attr('placeholder', opts.placeholder || '');
+        // Null clears it, so a cap never leaks into another caller of this prompt.
+        $input.attr('maxlength', opts.maxlength || null);
+        if (opts.submitLabel) { $ok.text(opts.submitLabel); }
+        // A left-pushed quiet action (e.g. log out), shown only when the caller
+        // asks for one, with an optional leading icon; its click rejects with
+        // { secondary: true } so the caller tells it apart from a plain cancel.
+        $secondary.toggleClass('is-hidden', !opts.secondaryLabel).empty();
+        if (opts.secondaryLabel) {
+            if (opts.secondaryIcon) {
+                $secondary.append($('<span class="icon">').append($('<i>').addClass('ph ' + opts.secondaryIcon)));
+            }
+            $secondary.append($('<span>').text(opts.secondaryLabel));
+        }
+
+        // Namespaced so a prior, unclosed prompt leaves no handler behind.
+        function teardown() {
+            $modal.removeClass('is-active');
+            $ok.off('.prompt');
+            $secondary.off('.prompt');
+            $modal.find('.text-prompt-cancel, .modal-background').off('.prompt');
+            $input.off('.prompt');
+        }
+        function accept() {
+            const value = $input.val().trim();
+            if (!value) {
+                return; // Save stays inert on a blank name.
+            }
+            teardown();
+            d.resolve(value);
+        }
+        function dismiss() {
+            teardown();
+            d.reject();
+        }
+        function chooseSecondary() {
+            teardown();
+            d.reject({ secondary: true });
+        }
+
+        $ok.on('click.prompt', accept);
+        $secondary.on('click.prompt', chooseSecondary);
+        $modal.find('.text-prompt-cancel, .modal-background').on('click.prompt', dismiss);
+        $input.on('keydown.prompt', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                accept();
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                dismiss();
+            }
+        });
+        $input.on('input.prompt', function () {
+            $ok.prop('disabled', !$input.val().trim());
+        });
+
+        $ok.prop('disabled', !$input.val().trim());
+        $modal.addClass('is-active');
+        $input.trigger('focus').trigger('select');
+        return d;
+    };
+
+    // Reusable clickable confirm over #confirm-modal, the yes/no companion to
+    // promptForText. Resolves on confirm, rejects on cancel/Escape/background, so
+    // callers attach .done() and leave .fail() off. danger reddens the confirm
+    // and focuses cancel, so a stray Enter cannot fire a destructive action.
+    // confirmIcon names a Phosphor glyph shown on the confirm button.
+    window.confirmAction = function (opts) {
+        opts = opts || {};
+        const d = $.Deferred();
+        const $modal = $('#confirm-modal');
+        if (!$modal.length) {
+            return d.reject();
+        }
+        const $ok = $('#confirm-ok');
+        const $cancel = $modal.find('.confirm-cancel');
+
+        $('#confirm-title').text(opts.title || '');
+        $('#confirm-message').text(opts.message || '').toggleClass('is-hidden', !opts.message);
+        // An irreversibility line, set apart from the question so it is read on
+        // its own rather than tailing the sentence. The text has its own span so
+        // the icon beside it survives the rewrite.
+        $('#confirm-warning-text').text(opts.warning || '');
+        $('#confirm-warning').toggleClass('is-hidden', !opts.warning);
+        $('#confirm-ok-text').text(opts.confirmLabel || '');
+        // Whole-class rewrite so no earlier glyph lingers.
+        const $okIcon = $('#confirm-ok-icon');
+        $okIcon.find('i').attr('class', opts.confirmIcon ? 'ph ' + opts.confirmIcon : 'ph');
+        $okIcon.toggleClass('is-hidden', !opts.confirmIcon);
+        // Primary when not danger, so it never reads as the plain Cancel.
+        $ok.toggleClass('is-danger', !!opts.danger).toggleClass('is-primary', !opts.danger);
+
+        function teardown() {
+            $modal.removeClass('is-active');
+            $ok.off('.confirm');
+            $cancel.off('.confirm');
+            $modal.find('.modal-background').off('.confirm');
+            $(document).off('keydown.confirm');
+        }
+        function accept() { teardown(); d.resolve(); }
+        function dismiss() { teardown(); d.reject(); }
+
+        $ok.on('click.confirm', accept);
+        $cancel.on('click.confirm', dismiss);
+        $modal.find('.modal-background').on('click.confirm', dismiss);
+        $(document).on('keydown.confirm', function (e) {
+            if (e.key === 'Escape') { e.preventDefault(); dismiss(); }
+        });
+
+        $modal.addClass('is-active');
+        // A focused button answers Enter natively, so focusing cancel on a danger
+        // dialog is what keeps Enter from confirming it.
+        (opts.danger ? $modal.find('footer .confirm-cancel') : $ok).trigger('focus');
+        return d;
+    };
+
+    // Identity wrapper: resolves { name } so a later language or avatar is an
+    // added key, not a changed return shape.
+    window.promptForIdentity = function (opts) {
+        const d = $.Deferred();
+        window.promptForText(opts)
+            .done(function (name) { d.resolve({ name: name }); })
+            .fail(function (reason) { d.reject(reason); });
+        return d;
+    };
+
+    /**
+     * Initialize SPA navigation
+     */
+    function init() {
+        // Prevent double initialization
+        if (isInitialized) {
+            console.log('SPA Navigation already initialized, skipping');
+            return;
+        }
+
+        // Handle navigation clicks
+        attachNavListeners();
+
+        // Handle browser back/forward buttons
+        window.addEventListener('popstate', handlePopState);
+
+        // Ensure hamburger menu works across all pages
+        initHamburgerMenu();
+
+        // Initialize username change handler
+        initUsernameHandler();
+
+        // Initialize queue management handlers
+        initQueueHandlers();
+
+        // Mark initial page load
+        if (window.history.state === null) {
+            window.history.replaceState({ path: currentPath }, '', currentPath);
+        }
+
+        isInitialized = true;
+        console.log('SPA Navigation initialized');
+    }
+
+    /**
+     * Initialize hamburger menu with event delegation
+     * This ensures it works reliably across all page transitions
+     */
+    function initHamburgerMenu() {
+        // Remove any existing handlers first to avoid duplicates
+        $(document).off('click', '.navbar-burger');
+
+        // Bind with event delegation
+        $(document).on('click', '.navbar-burger', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            $('.navbar-burger').toggleClass('is-active');
+            $('.navbar-menu').toggleClass('is-active');
+        });
+
+        // Close the open menu on a click outside it or the burger.
+        $(document).off('click.navbarOutside');
+        $(document).on('click.navbarOutside', function(e) {
+            if (!$('.navbar-menu').hasClass('is-active')) return;
+            if ($(e.target).closest('.navbar-menu, .navbar-burger').length) return;
+            $('.navbar-burger').removeClass('is-active');
+            $('.navbar-menu').removeClass('is-active');
+        });
+    }
+
+    /**
+     * Initialize username change handler with event delegation
+     * This ensures it works reliably across all page transitions
+     */
+    function initUsernameHandler() {
+        // Remove any existing handlers first to avoid duplicates
+        $(document).off('click', '.js-open-identity');
+
+        // Bind with event delegation. The class, not the id, is the hook: the
+        // navbar item and the Home idle "Join in" link both carry it and open
+        // the one dialog. #current-user keeps its id for setCurrentUser.
+        $(document).on('click', '.js-open-identity', function(e) {
+            e.preventDefault();
+            const currentName = Cookies.get("user") || "";
+            const joining = !currentName;
+            const t = window.translations;
+            window.promptForIdentity({
+                title: joining ? t.identityJoinTitle : t.identityProfileTitle,
+                label: t.usernameLabel,
+                // Under the field: the privacy note when joining, the warning that
+                // a save renames you everywhere when editing an existing name.
+                help: joining ? t.usernameHelp : t.identityRenameNote,
+                placeholder: t.usernamePlaceholder,
+                maxlength: window.pikaraokeConfig.singerNameMaxLength,
+                submitLabel: joining ? t.identityJoinAction : t.identityProfileAction,
+                // Log out clears the name on this device and nothing else; offered
+                // only when there is a name to clear.
+                secondaryLabel: joining ? null : t.identityLogout,
+                secondaryIcon: joining ? null : 'ph-sign-out',
+                value: currentName
+            }).done(function (res) {
+                if (joining) {
+                    // Naming an anonymous device: a plain cookie write, no move.
+                    if (window.setIdentity(res.name) && window.spaNavigation) {
+                        window.spaNavigation.rerender();
+                    }
+                } else {
+                    changeIdentity(currentName, res.name);
+                }
+            }).fail(function (reason) {
+                if (reason && reason.secondary) {
+                    logout();
+                }
+            });
+            // Remove focus from the link to prevent CSS focus styling (black background)
+            $(this).blur();
+        });
+    }
+
+    /**
+     * Clear the name on this device: forget the cookie, revert the navbar to
+     * "Join in" and re-render so the server redraws the page with no singer. A
+     * local act only -- the singer's stored data is untouched and reappears when
+     * the name is typed again.
+     */
+    function logout() {
+        Cookies.remove('user', { path: window.pikaraokeConfig.cookiePath });
+        window.clearCurrentUser();
+        if (window.spaNavigation) {
+            window.spaNavigation.rerender();
+        }
+    }
+
+    /**
+     * Rename the singer this device is holding. The server moves the queue, the
+     * song on screen, history and favourites onto the new name and says what it
+     * did; this device's cookie follows on success. A name already owned by
+     * another singer is refused -- that collapse is the KJ's to make.
+     * @param {string} oldName - The name currently in the cookie
+     * @param {string} newName - The name the singer typed
+     */
+    function changeIdentity(oldName, newName) {
+        const t = window.translations;
+        $.ajax({
+            url: window.pikaraokeConfig.renameUrl,
+            method: 'POST',
+            data: { old_name: oldName, new_name: newName }
+        }).done(function (resp) {
+            if (!resp || !resp.success) {
+                return;
+            }
+            const changed = window.setIdentity(resp.name);
+            if (resp.action === 'renamed') {
+                window.showNotification(t.identityRenamed.replace('{name}', resp.name), 'is-success');
+            }
+            if (changed && window.spaNavigation) {
+                window.spaNavigation.rerender();
+            }
+        }).fail(function (xhr) {
+            // The server names the reason (taken, reserved, not yours); show it.
+            const err = xhr.responseJSON && xhr.responseJSON.error;
+            window.showNotification(err || t.errorLabel, 'is-warning');
+        });
+    }
+
+    /**
+     * Initialize queue management handlers with event delegation
+     * This ensures they work reliably across all page transitions
+     */
+    function initQueueHandlers() {
+        // Remove any existing handlers first to avoid duplicates
+        $(document).off('click', '.confirm-clear');
+        $(document).off('click', '.confirm-delete-file');
+        $(document).off('click', '.add-random');
+
+        // Clear queue confirmation
+        $(document).on('click', '.confirm-clear', function(e) {
+            e.preventDefault();
+            var href = this.href;
+            var t = window.translations || {};
+            window.confirmAction({
+                title: t.clearQueueTitle,
+                message: t.confirmClearQueue,
+                warning: t.cannotBeUndone,
+                confirmLabel: t.clearQueueAction,
+                confirmIcon: 'ph-trash',
+                danger: true
+            }).done(function () {
+                $.post(href);
+            });
+        });
+
+        // Delete song file from library confirmation (full page navigation)
+        $(document).on('click', '.confirm-delete-file', function(e) {
+            e.preventDefault();
+            var href = this.href;
+            var t = window.translations || {};
+            window.confirmAction({
+                title: t.deleteSongTitle,
+                message: t.confirmDeleteFromLibrary,
+                warning: t.cannotBeUndone,
+                confirmLabel: t.deleteAction,
+                confirmIcon: 'ph-trash',
+                danger: true
+            }).done(function () {
+                window.postNavigate(href);
+            });
+        });
+
+        // Add random songs to queue
+        $(document).on('click', '.add-random', function(e) {
+            e.preventDefault();
+            const amount = $('#randomNumberInput').val();
+            const baseUrl = `${window.pikaraokeConfig.basePath}/api/queue/addrandom`;
+            $.post(`${baseUrl}/${amount}`, function (data) {
+                if (!data.success) window.showNotification(data.message, 'is-warning');
+            });
+        });
+    }
+
+    /**
+     * Attach click listeners to all navigation links
+     */
+    function attachNavListeners() {
+        // Warm the page up as soon as the user reaches for a link, so the click
+        // finds it already fetched.
+        $(document).on('pointerdown touchstart mouseenter', '.navbar-menu a[href], .app-tab-item', function () {
+            prefetchLink(this);
+        });
+        // Opening the menu is a strong hint that one of its pages is next.
+        $(document).on('click', '.navbar-burger', function () {
+            $('.navbar-menu a[href]').each(function () { prefetchLink(this); });
+        });
+
+        $(document).on('click', config.linkSelector, function(e) {
+            const href = $(this).attr('href');
+
+            // Only intercept internal links that should use SPA navigation
+            if (href && !href.startsWith('http') && !href.startsWith('#') && !shouldExcludeLink(this)) {
+                e.preventDefault();
+                navigateTo(href);
+            }
+        });
+    }
+
+    /**
+     * Check if a link should be excluded from SPA navigation
+     * Admin actions and system operations should do full page reloads
+     * @param {HTMLElement} link - The link element
+     * @returns {boolean}
+     */
+    function shouldExcludeLink(link) {
+        const href = $(link).attr('href');
+        const $link = $(link);
+
+        // Exclude links with specific classes that use AJAX handlers
+        if ($link.hasClass('no-spa') ||
+            $link.hasClass('edit-button') ||
+            $link.hasClass('add-song-link') ||  // Browse page add to queue
+            $link.hasClass('confirm-clear') ||   // Clear queue button (has its own handler)
+            $link.hasClass('confirm-delete-file') ||  // Delete song file from library (has its own handler)
+            $link.hasClass('add-random')) {      // Add random songs button (has its own handler)
+            return true;
+        }
+
+        // Links whose click is already handled above. Without the exclusion the SPA
+        // handles it too and GETs the href, which on a POST-only route renders a
+        // 405 page in place of the app.
+        const basePath = window.pikaraokeConfig.basePath;
+        const excludedPaths = [
+            basePath + '/quit',
+            basePath + '/shutdown',
+            basePath + '/reboot',
+            basePath + '/update_ytdl',
+            basePath + '/expand_fs',
+            basePath + '/api/clear_preferences',
+            basePath + '/auth',
+            basePath + '/batch-song-renamer', // Bulk rename page
+            basePath + '/files/edit', // Edit single song
+            basePath + '/files/delete', // Delete song
+            basePath + '/api/queue/edit' // Queue edit actions (move up/down/top/bottom/delete)
+        ];
+
+        // Check if the href matches any excluded path
+        return excludedPaths.some(path => href && href.includes(path));
+    }
+
+    // Pages fetched ahead of the click (menu opened, finger down, pointer over a
+    // link), kept just long enough to be used by the click that follows.
+    const prefetched = new Map();
+    const PREFETCH_TTL_MS = 8000;
+
+    function fetchPageHtml(url, fromPrefetch) {
+        const cached = prefetched.get(url);
+        if (cached && Date.now() - cached.ts < PREFETCH_TTL_MS) {
+            if (!fromPrefetch) prefetched.delete(url);
+            return cached.promise;
+        }
+        // Cache-busting query so a stale browser copy is never shown
+        const separator = url.includes('?') ? '&' : '?';
+        const promise = fetch(`${url}${separator}_=${Date.now()}`, {
+            method: 'GET',
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'text/html',
+                'Cache-Control': 'no-cache, no-store, must-revalidate',
+                'Pragma': 'no-cache'
+            }
+        }).then(function (response) {
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.text();
+        });
+        if (fromPrefetch) {
+            prefetched.set(url, { ts: Date.now(), promise: promise });
+            promise.catch(function () { prefetched.delete(url); });
+        }
+        return promise;
+    }
+
+    function prefetchLink(link) {
+        const href = $(link).attr('href');
+        if (!href || href.startsWith('http') || href.startsWith('#') || shouldExcludeLink(link)) return;
+        if (href === currentPath) return;
+        fetchPageHtml(href, true).catch(function () {});
+    }
+
+    /**
+     * Navigate to a new page dynamically
+     * @param {string} url - The URL to navigate to
+     * @param {boolean} addToHistory - Whether to add to browser history
+     */
+    async function navigateTo(url, addToHistory = true) {
+        // Prevent concurrent navigations
+        if (isNavigating) {
+            return;
+        }
+
+        // Don't navigate if already on this page
+        if (url === currentPath && addToHistory) {
+            return;
+        }
+
+        isNavigating = true;
+
+        // Close hamburger menu if open
+        $('.navbar-burger').removeClass('is-active');
+        $('.navbar-menu').removeClass('is-active');
+
+        // Leave the old screen at once: hide it and light up the destination tab
+        // now, rather than leaving the previous page on show until the fetch ends
+        // (which read as the old screen flashing before the new one appeared).
+        $(config.contentSelector).css('visibility', 'hidden');
+        window.highlightNavItem(url.split('?')[0]);
+
+        try {
+            const html = await fetchPageHtml(url);
+
+            // Parse the HTML response
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(html, 'text/html');
+
+            // Extract the new content
+            const newContent = doc.querySelector(config.contentSelector);
+            const newTitle = doc.querySelector('title');
+            const newScripts = doc.querySelectorAll('script');
+            const newStylesheets = doc.querySelectorAll('link[rel="stylesheet"]');
+            const newInlineStyles = doc.querySelectorAll('style');
+
+            if (newContent) {
+                // 1. Load external CSS/JS BEFORE touching the visible DOM so the old
+                //    tab stays intact instead of painting raw unstyled HTML mid-await!
+                await loadExternalResources(newStylesheets, newScripts);
+
+                const $box = $(config.contentSelector);
+                // Keep new DOM hidden until inline styles AND jQuery ready() hydration finish
+                $box.css('visibility', 'hidden');
+
+                // 2. Cleanup old page handlers/styles, then inject new styles BEFORE HTML
+                cleanupOldPage();
+                injectInlineStyles(newInlineStyles);
+
+                // 3. Swap HTML & run page scripts atomically in the same tick
+                $box.html(newContent.innerHTML);
+
+                // Update page title & active tab highlight
+                if (newTitle) {
+                    document.title = newTitle.textContent;
+                }
+                window.highlightNavItem(url.split('?')[0]);
+                updateSessionRibbon(doc);
+
+                // Execute page-specific inline scripts
+                executeScripts(newScripts);
+
+                // Show the page in one piece: after its scripts have run AND the data
+                // they requested has arrived, all at once with an entrance animation.
+                if (window.plRevealWhenReady) {
+                    window.plRevealWhenReady($box);
+                } else {
+                    $(function () { $box.css('visibility', ''); });
+                    setTimeout(function () { $box.css('visibility', ''); }, 80);
+                }
+
+                // Snap cleanly to top like a native mobile tab switch
+                window.scrollTo({ top: 0, behavior: 'auto' });
+
+                // Update browser history
+                if (addToHistory) {
+                    window.history.pushState({ path: url }, '', url);
+                }
+
+                // Update current path
+                currentPath = url;
+
+            } else {
+                console.error('Could not find content container in response');
+                // Fallback to normal navigation
+                window.location.href = url;
+            }
+
+        } catch (error) {
+            console.error('Navigation error:', error);
+            // Fallback to normal navigation on error
+            window.location.href = url;
+        } finally {
+            isNavigating = false;
+        }
+    }
+
+    /**
+     * Handle browser back/forward button
+     * @param {PopStateEvent} event
+     */
+    function handlePopState(event) {
+        if (event.state && event.state.path) {
+            navigateTo(event.state.path, false);
+        } else {
+            // Fallback to full page reload if no state
+            window.location.reload();
+        }
+    }
+
+    /**
+     * Sync the active-session ribbon to match the freshly fetched page.
+     * It sits above .box, so the content swap alone leaves it stale when a
+     * session starts, ends, or is renamed between navigations. Written through
+     * setSessionRibbon(), the same function the socket uses, so the two paths
+     * cannot render the ribbon differently -- and the node is never replaced,
+     * which would restart the dot's pulse animation.
+     * @param {Document} doc - Parsed document of the new page
+     */
+    function updateSessionRibbon(doc) {
+        const newText = doc.querySelector('.session-ribbon-text');
+        window.setSessionRibbon(newText ? newText.textContent : '');
+    }
+
+    /**
+     * Load external resources (CSS and JS files) from the new page
+     * @param {NodeList} stylesheets - Link elements for stylesheets
+     * @param {NodeList} scripts - Script elements
+     * @returns {Promise} Resolves when all resources are loaded
+     */
+    async function loadExternalResources(stylesheets, scripts) {
+        const loadPromises = [];
+
+        // Load stylesheets
+        stylesheets.forEach(link => {
+            const href = link.getAttribute('href');
+            if (href && !isResourceLoaded(href)) {
+                loadPromises.push(loadStylesheet(href));
+            }
+        });
+
+        // Load external scripts
+        scripts.forEach(script => {
+            const src = script.getAttribute('src');
+            if (src && !isResourceLoaded(src)) {
+                loadPromises.push(loadScript(src));
+            }
+        });
+
+        // Wait for all resources to load
+        await Promise.all(loadPromises);
+    }
+
+    /**
+     * Check if a resource is already loaded
+     * @param {string} url - The resource URL
+     * @returns {boolean}
+     */
+    function isResourceLoaded(url) {
+        // Normalize URL for comparison
+        const normalizedUrl = url.split('?')[0]; // Remove query strings for comparison
+
+        // Check if already tracked
+        if (loadedResources.has(normalizedUrl)) {
+            return true;
+        }
+
+        // Check if stylesheet already exists in DOM
+        const existingStylesheet = document.querySelector(`link[href*="${normalizedUrl}"]`);
+        if (existingStylesheet) {
+            loadedResources.add(normalizedUrl);
+            return true;
+        }
+
+        // Check if script already exists in DOM
+        const existingScript = document.querySelector(`script[src*="${normalizedUrl}"]`);
+        if (existingScript) {
+            loadedResources.add(normalizedUrl);
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Load a stylesheet dynamically
+     * @param {string} href - The stylesheet URL
+     * @returns {Promise}
+     */
+    function loadStylesheet(href) {
+        return new Promise((resolve, reject) => {
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = href;
+            link.onload = () => {
+                loadedResources.add(href.split('?')[0]);
+                resolve();
+            };
+            link.onerror = () => {
+                console.error(`Failed to load stylesheet: ${href}`);
+                reject(new Error(`Failed to load stylesheet: ${href}`));
+            };
+            document.head.appendChild(link);
+        });
+    }
+
+    /**
+     * Load a script dynamically
+     * @param {string} src - The script URL
+     * @returns {Promise}
+     */
+    function loadScript(src) {
+        return new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = src;
+            script.onload = () => {
+                loadedResources.add(src.split('?')[0]);
+                resolve();
+            };
+            script.onerror = () => {
+                console.error(`Failed to load script: ${src}`);
+                reject(new Error(`Failed to load script: ${src}`));
+            };
+            document.head.appendChild(script);
+        });
+    }
+
+    /**
+     * Inject inline styles from the new page
+     * @param {NodeList} styles - Style elements to inject
+     */
+    function injectInlineStyles(styles) {
+        // Remove previously injected page-specific styles
+        document.querySelectorAll('style[data-spa-injected]').forEach(style => {
+            style.remove();
+        });
+
+        // Inject new inline styles
+        styles.forEach(styleElement => {
+            if (styleElement.textContent) {
+                const newStyle = document.createElement('style');
+                newStyle.textContent = styleElement.textContent;
+                newStyle.setAttribute('data-spa-injected', 'true');
+                document.head.appendChild(newStyle);
+            }
+        });
+    }
+
+    /**
+     * Execute scripts from the new page
+     * @param {NodeList} scripts - Script elements to execute
+     */
+    function executeScripts(scripts) {
+        scripts.forEach(script => {
+            // Only execute inline scripts
+            // External scripts have already been loaded by loadExternalResources
+            if (script.textContent && !script.src) {
+                try {
+                    // Create a new script element to ensure execution
+                    const newScript = document.createElement('script');
+                    newScript.textContent = script.textContent;
+
+                    // Execute the script
+                    document.body.appendChild(newScript);
+
+                    // Clean up immediately
+                    document.body.removeChild(newScript);
+                } catch (error) {
+                    console.error('Error executing script:', error);
+                }
+            }
+        });
+    }
+
+    /**
+     * Cleanup old page resources before loading new content
+     */
+    function cleanupOldPage() {
+        // Remove old event handlers on elements that will be replaced
+        $(config.contentSelector).off();
+
+        // Drop this page's socket listeners; the socket itself and base.html's
+        // permanent handlers persist.
+        pageSocketSubs.forEach(function (sub) {
+            if (window.socket) {
+                window.socket.off(sub[0], sub[1]);
+            }
+        });
+        pageSocketSubs = [];
+    }
+
+    window.spaNavigation = {
+        /**
+         * The browse filter replaces the URL in place as the query narrows. Without
+         * telling the navigator, currentPath still names the URL the page loaded with,
+         * so a link whose href happens to equal the rewritten URL -- the alpha bar's
+         * "Show all", the "Songs" navbar item -- hits the "already here" early return
+         * in navigateTo and silently does nothing.
+         */
+        setCurrentPath: function(path) {
+            currentPath = path;
+        },
+        // base.html calls this on first load; SPA transitions call it internally.
+        updateNavHighlight: window.highlightNavItem,
+
+        /**
+         * Re-render the current page from the server, after an action changed what
+         * it shows. addToHistory is false, or navigateTo's "already here" guard
+         * turns re-rendering the page you are on into a no-op.
+         */
+        rerender: function() {
+            return navigateTo(currentPath, false);
+        }
+    };
+
+    // Initialize when DOM is ready
+    $(document).ready(function() {
+        init();
+    });
+
+})();

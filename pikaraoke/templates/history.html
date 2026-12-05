@@ -1,0 +1,516 @@
+{% extends 'base.html' %}
+{% import 'partials/history_tables.html' as tables with context %}
+{% import 'partials/pager.html' as pager %}
+
+{% block scripts %}
+{{ pager.pager_scripts() }}
+{{ tables.table_scripts(page_size) }}
+<script>
+	var playsPage = { offset: 0, limit: HISTORY_PAGE_SIZE };
+	var historySort = "played_at";
+	var historyDirection = "desc";
+	// Which session the log is scoped to, or "" for every play on record. Comes
+	// from the query string, so the view is shareable and the filter survives a
+	// reload; the dropdown reloads the page to change it.
+	var historySession = {{ selected_session | tojson }};
+	// Which singer the log is scoped to, or "" for everyone. Also from the query
+	// string, so a link to one person's plays is shareable; the chip above the
+	// table clears it.
+	var historyPerformer = {{ selected_performer | tojson }};
+	// Which song, as the title shown on the chip and the id that actually decides
+	// the match. A song downloaded twice ranks as two entries, so the title alone
+	// would open one log for both.
+	var historySong = {{ selected_song | tojson }};
+	var historyYoutubeId = {{ selected_youtube_id | tojson }};
+	// Whether the log hides songs nobody sang through. Off by default: this is
+	// the only surface that shows them at all, and a play cut short by a crash is
+	// marked the same way as one the singer abandoned.
+	var hideSkippedPlays = false;
+	// Deleting an entry is the host's to do; queuing a song back up is anybody's.
+	var isAdmin = {{ admin | tojson }};
+	var nowPlayingGif = "{{ url_for('static', filename='images/now-playing.gif') }}";
+	var nowPlayingPng = "{{ url_for('static', filename='images/now-playing.png') }}";
+	// null until the first read, treated as playing so the log does not flash.
+	var livePlayback = null;
+
+	// Gettext output is Markup, so Jinja never autoescapes it: an apostrophe in a
+	// translation would close the JS string literal and break this whole script.
+	// |tojson emits the literal instead. See tests/unit/test_template_i18n.py.
+	var historyText = {
+		// {# MSG: Title of the dialog confirming deletion of one play-log entry. #}
+		deletePlayTitle: {{ _('Delete entry') | tojson }},
+		// {# MSG: Confirmation before deleting one entry from the play log. #}
+		confirmDeletePlay: {{ _('Delete this entry from the play log?') | tojson }},
+		// {# MSG: Shown when the play log has no entries yet. #}
+		noPlays: {{ _('Nothing has been played yet.') | tojson }},
+		// {# MSG: Status of a song that was sung all the way through. #}
+		played: {{ _('Played') | tojson }},
+		// {# MSG: Status of a song that was skipped before it finished. #}
+		skipped: {{ _('Skipped') | tojson }},
+		// {# MSG: Status of the song that is playing right now, which has not finished yet. #}
+		playing: {{ _('Playing') | tojson }},
+		// {# MSG: Status of the in-progress song while playback is paused or waiting to start. #}
+		paused: {{ _('Paused') | tojson }}
+	};
+
+	// A play row is written when the song starts and closed when it ends, so an
+	// unclosed row is the song playing right now, not one that was skipped. Both
+	// the status glyph and the row's own colour turn on this.
+	function wasSkipped(play) {
+		return !!play.has_ended && !play.completed;
+	}
+
+	function playStatus(play) {
+		if (!play.has_ended) {
+			return inProgressStatus();
+		}
+		if (!wasSkipped(play)) {
+			return statusIcon("ph-check", "has-text-success", historyText.played);
+		}
+		return statusIcon("ph-skip-forward", "has-text-grey-light", historyText.skipped);
+	}
+
+	// The log only knows the song is unended; playing-vs-paused is the live player's.
+	function liveIsPlaying() {
+		return !livePlayback || window.isNowPlaying(livePlayback);
+	}
+
+	// The animated marker when the song is playing, the still one when paused or
+	// waiting - the same gif/png the home and queue pages use.
+	function inProgressStatus() {
+		var playing = liveIsPlaying();
+		var label = escapeHtml(playing ? historyText.playing : historyText.paused);
+		return (
+			'<img class="status-playing" src="' + (playing ? nowPlayingGif : nowPlayingPng) +
+			'" alt="' + label + '" title="' + label + '">'
+		);
+	}
+
+	// The labels are translator-controlled rather than user input, but they land
+	// in an attribute here, where an apostrophe would close it early.
+	function statusIcon(glyph, colour, label) {
+		return (
+			'<span class="icon ' + colour + '" title="' + escapeHtml(label) + '">' +
+			'<i class="ph ' + glyph + '"></i></span>'
+		);
+	}
+
+	// Clicking the sorted column flips direction; a new one starts on its natural
+	// default (dates newest-first, names A-Z).
+	function applySort(sort) {
+		if (historySort === sort) {
+			historyDirection = historyDirection === "asc" ? "desc" : "asc";
+		} else {
+			historySort = sort;
+			historyDirection = sort === "played_at" ? "desc" : "asc";
+		}
+		playsPage.offset = 0;
+		loadPlays();
+	}
+
+	// A value in the log narrows it to itself: a name to that person's plays, a
+	// title to everyone who sang it. Only the session travels along, so each link
+	// replaces the other filter rather than compounding it -- clicking a song
+	// while scoped to one singer answers "who else sang this", which is the
+	// question the click is asking.
+	//
+	// `active` is whether this column is already the filter. It then renders as
+	// plain text: every row carries the same value, and a link back to the page
+	// you are on is nothing but noise. The chip above the table is the way out.
+	function filterCell(value, params, active) {
+		var text = escapeHtml(value);
+		if (active) {
+			return "<td>" + text + "</td>";
+		}
+		if (historySession) {
+			params.session = historySession;
+		}
+		var url = "{{ url_for('sessions.history') }}?" + $.param(params);
+		return '<td><a href="' + url + '">' + text + "</a></td>";
+	}
+
+	function loadPlays() {
+		var params = {
+			limit: playsPage.limit,
+			offset: playsPage.offset,
+			sort: historySort,
+			direction: historyDirection,
+			include_skipped: !hideSkippedPlays
+		};
+		if (historySession) {
+			params.session = historySession;
+		}
+		if (historyPerformer) {
+			params.performer = historyPerformer;
+		}
+		// The id decides the match where there is one, so it has to survive the
+		// round trip; the title alone would merge two downloads of one song.
+		if (historySong || historyYoutubeId) {
+			params.song = historySong;
+			params.youtube_id = historyYoutubeId;
+		}
+		renderSortArrows("#play-log", historySort, historyDirection);
+		return $.getJSON("{{ url_for('sessions_api.get_plays') }}", params, function (data) {
+			// Deleting the last row on the last page, or filtering down to a
+			// shorter log, would otherwise strand it on an empty one.
+			if (!data.plays.length && playsPage.offset > 0) {
+				playsPage.offset = Math.max(0, playsPage.offset - playsPage.limit);
+				loadPlays();
+				return;
+			}
+
+			var $body = $("#plays-body");
+
+			if (!data.plays.length) {
+				$body.html($("<tr>").append($("<td>").attr("colspan", 5).text(historyText.noPlays)));
+			} else {
+				var rows = data.plays.map(function (play) {
+					// file_path is the song's place in the library today, and is null
+					// once it has been deleted. Carried on the button so the modal can
+					// offer the song back to the queue, or say that it is gone.
+					return (
+						'<tr class="' + (wasSkipped(play) ? "is-skipped" : "") + '">' +
+							whenCell(play.played_at) +
+							filterCell(play.performer, { performer: play.performer }, historyPerformer) +
+							filterCell(
+								play.song,
+								{ song: play.song, youtube_id: play.youtube_id || "" },
+								historySong || historyYoutubeId
+							) +
+							'<td class="has-text-centered' + (play.has_ended ? '' : ' js-live-status') + '">' + playStatus(play) + "</td>" +
+							'<td class="has-text-right action-cell">' +
+								'<a class="has-text-grey-light row-options-btn" data-id="' + play.id +
+									'" data-song="' + escapeHtml(play.song) +
+									'" data-path="' + escapeHtml(play.file_path) +
+									'" data-starred="' + (play.starred ? "1" : "0") +
+									'" title="{{ _("Options") | forceescape }}">' +
+									'<span class="icon"><i class="ph ph-dots-three-vertical"></i></span></a>' +
+							"</td>" +
+						"</tr>"
+					);
+				});
+				$body.html(rows.join(""));
+			}
+
+			renderPager("plays", playsPage, data.total);
+		});
+	}
+
+	// Row actions live in one modal rather than a row of icons, matching the
+	// sessions page and keeping the table narrow enough for a phone. The target
+	// play is held on the modal element rather than in a global, so it cannot
+	// outlive the page across SPA navigation.
+	var $playModal = null;
+
+	function openPlayOptions($btn) {
+		var path = $btn.data("path");
+		var starred = $btn.data("starred") == 1;
+		$playModal.data({ id: $btn.data("id"), path: path, starred: starred, trigger: $btn });
+		$("#play-modal-title").text($btn.data("song"));
+		// A song can be played and later deleted from the library, which leaves
+		// the entry in the log with nothing to queue. Saying so is friendlier than
+		// an add that fails. Favouriting needs the song in the library too, so it
+		// rides the same condition as the queue action.
+		$("#opt-add-queue").toggle(!!path);
+		$("#opt-favourite-play").toggle(!!path);
+		$("#opt-song-gone").toggle(!path);
+		window.setFavouriteItem(starred, $("#opt-favourite-play"));
+		window.openSheetAt($playModal, $btn[0]);
+	}
+
+	function closePlayOptions() {
+		$playModal.removeClass("is-active");
+	}
+
+	function deletePlay(id) {
+		window.confirmAction({
+			title: historyText.deletePlayTitle,
+			message: historyText.confirmDeletePlay,
+			warning: window.translations.cannotBeUndone,
+			confirmLabel: window.translations.deleteAction,
+			confirmIcon: "ph-trash",
+			danger: true
+		}).done(function () {
+			// A play is deleted at its own id under the same collection the log is
+			// read from.
+			var url = "{{ url_for('sessions_api.get_plays') }}/" + id;
+			$.ajax({ url: url, type: "DELETE" }).done(loadPlays);
+		});
+	}
+
+	$(function () {
+		$playModal = $("#play-options-modal");
+		// Only the host may delete, and the API says so too -- this just keeps the
+		// menu honest about what it can do.
+		$("#opt-delete-play").toggle(isAdmin);
+		loadPlays();
+
+		// A play is logged when the song starts and resolved when it ends, so the
+		// Status column changes without anyone touching this page. play_logged is
+		// emitted after each of those writes, so the row is already in its new
+		// state by the time this refetches.
+		// Debounced for a splash delay of 0, where a song ending and the
+		// next starting land together and the log reads the same after both.
+		window.onPageSocket("play_logged", debounce(loadPlays, 400));
+
+		// Pause and resume do not log a play, so redraw just the open row's cell
+		// on a play/pause flip rather than refetch the whole log.
+		function refreshLiveStatus() {
+			$("#plays-body .js-live-status").html(inProgressStatus());
+		}
+		$.getJSON("{{ url_for('now_playing.now_playing') }}", function (np) {
+			livePlayback = np;
+			refreshLiveStatus();
+		});
+		window.onPageSocket("now_playing", function (np) {
+			var was = liveIsPlaying();
+			livePlayback = np;
+			if (liveIsPlaying() !== was) {
+				refreshLiveStatus();
+			}
+		});
+
+		$("#plays-body").on("click", ".row-options-btn", function () {
+			openPlayOptions($(this));
+		});
+
+		// The same song can sit in many rows, each with its own trigger; bring them
+		// all into step, not just the one whose menu made the change. Rebound first,
+		// as SPA navigation re-runs this script. Both .data (read by openPlayOptions)
+		// and the attribute are written, or they fall out of sync.
+		$(document)
+			.off("favourite:changed.history")
+			.on("favourite:changed.history", function (e) {
+				// Bound to document, so it outlives this page; skip the decode (which
+				// can throw on a non-UTF-8 path) once the play log is gone.
+				if (!document.getElementById("plays-body")) return;
+				var path = decodeURIComponent(e.originalEvent.detail.song);
+				var starred = !!e.originalEvent.detail.starred;
+				$("#plays-body .row-options-btn").each(function () {
+					if ($(this).data("path") === path) {
+						$(this).data("starred", starred ? 1 : 0).attr("data-starred", starred ? "1" : "0");
+					}
+				});
+			});
+
+		$playModal.on("click", ".modal-background, .modal-close-btn", closePlayOptions);
+
+		$playModal.on("click", "[data-action]", function (e) {
+			e.preventDefault();
+			var action = $(this).data("action");
+			var id = $playModal.data("id");
+			var path = $playModal.data("path");
+			var starred = $playModal.data("starred");
+			var $trigger = $playModal.data("trigger");
+			closePlayOptions();
+			if (action === "queue") {
+				// Shared with every other page's add, so the three cannot drift: it
+				// resolves the singer, posts, and re-fetches on a first naming.
+				window.enqueueSong(encodeURIComponent(path));
+			} else if (action === "favourite") {
+				// Path is raw here; encode it to match the pre-encoded form the other
+				// pages send. The favourite:changed listener above syncs every row.
+				window.favouriteSong(encodeURIComponent(path), !starred, $trigger.data("song"), function () {});
+			} else {
+				deletePlay(id);
+			}
+		});
+
+		// Hiding rows changes how many there are, so the old offset would index a
+		// different list.
+		$("#hide-skipped").on("change", function () {
+			hideSkippedPlays = $(this).is(":checked");
+			playsPage.offset = 0;
+			loadPlays();
+		});
+
+		$("#play-log").on("click", "th.sortable", function () {
+			applySort($(this).data("sort"));
+		});
+
+		wirePager("plays", playsPage, loadPlays);
+	});
+</script>
+{% endblock %}
+
+{% block header %}
+<style>
+	/* A skipped song stays on the record but was never a performance, so the row
+	   reads in the same grey as the marker saying so. The options trigger is
+	   unaffected -- Bulma's colour helpers are !important -- which is right: the
+	   actions on a skipped row are as available as on any other. */
+	#play-log tr.is-skipped td {
+		color: var(--bulma-grey-light);
+	}
+	/* Widths are declared here rather than left to the contents: the song column
+	   is the only one without one, so it absorbs the slack and the three columns
+	   beside it keep a usable share whatever gets sung. The status column is
+	   sized to its glyph: its header is screen-reader-only, so the word does
+	   not widen it. */
+	/* A cell here is a time or a date, never both, so the column is sized for
+	   "7:57 am" or "31 Jul" rather than for the pair. Only a row from another
+	   year is longer, and it wraps. */
+	#play-log .col-when {
+		width: 5em;
+	}
+	#play-log .col-performer {
+		width: 20%;
+	}
+	#play-log .col-status {
+		width: 2em;
+	}
+	#play-log .col-options {
+		width: 2.25em;
+	}
+	.status-playing {
+		width: 18px;
+		height: auto;
+		vertical-align: middle;
+	}
+	/* A phone keeps the columns rather than stacking each play into a card: the
+	   header row is the only thing saying what these values are, and sorting
+	   belongs on it. Room is found by letting the performer and song columns
+	   wrap (the timestamp is already down to a bare time -- see whenLabel). */
+	@media screen and (max-width: 600px) {
+		#play-log .col-when {
+			width: 4.2em;
+		}
+		#play-log .col-performer {
+			width: 22%;
+		}
+		#play-log .col-status {
+			width: 2em;
+		}
+		#play-log .col-options {
+			width: 2.25em;
+		}
+		#play-log td.when {
+			color: var(--bulma-grey-light);
+		}
+	}
+</style>
+{% endblock %}
+
+{% block content %}
+
+{% include 'partials/session_filter.html' %}
+
+<div class="is-flex is-align-items-center is-flex-wrap-wrap is-row-gap-1 is-column-gap-1.5 mb-2">
+	{% if selected_performer %}
+	{# Reached from a name on the rankings or in a session's singer list:
+	   performers grow without bound, so unlike the session filter there is no
+	   dropdown to pick one from or to set it back to "everyone". The chip is the
+	   only way out, and it clears the performer alone, keeping the session. #}
+	<span class="is-flex is-align-items-center">
+		{# MSG: Label before the name of the singer the play log is filtered to. #}
+		<span class="is-size-7 mr-2">{% trans %}Singer{% endtrans %}</span>
+		<span class="tag">
+			{{ selected_performer }}
+			{# Drops this filter and keeps every other, so clearing one of two chips
+			   leaves the log narrowed by the one still on screen. #}
+			{# MSG: Button which stops filtering the play log to one singer. #}
+			<a class="delete is-small" href="{{ url_for('sessions.history',
+					session=selected_session or None, song=selected_song or None,
+					youtube_id=selected_youtube_id or None) }}"
+				aria-label="{{ _('Show all singers') | forceescape }}"></a>
+		</span>
+	</span>
+	{% endif %}
+
+	{% if selected_song %}
+	{# Reached from a title, in the log itself or on the rankings, and answering
+	   "who sang this". The id alongside it is what makes the list agree with the
+	   chart row it came from. #}
+	<span class="is-flex is-align-items-center">
+		{# MSG: Label before the name of the song the play log is filtered to. #}
+		<span class="is-size-7 mr-2">{% trans %}Song{% endtrans %}</span>
+		<span class="tag">
+			{{ selected_song }}
+			{# MSG: Button which stops filtering the play log to one song. #}
+			<a class="delete is-small" href="{{ url_for('sessions.history',
+					session=selected_session or None, performer=selected_performer or None) }}"
+				aria-label="{{ _('Show all songs') | forceescape }}"></a>
+		</span>
+	</span>
+	{% endif %}
+
+	{# Off by default, so the log shows every attempt. See hideSkippedPlays. #}
+	<label class="checkbox is-size-7 is-inline-flex is-align-items-center is-gap-0.5 ml-auto has-text-grey-light">
+		<input type="checkbox" class="switch" id="hide-skipped" />
+		{# MSG: Checkbox which hides songs that were skipped before they finished. #}
+		{% trans %}Hide skipped{% endtrans %}
+	</label>
+</div>
+
+<table class="table is-striped history-table" id="play-log">
+	{# The song column is deliberately unsized: it takes whatever the others do
+	   not need, on a phone as much as on a desktop. #}
+	<colgroup>
+		<col class="col-when" />
+		<col class="col-performer" />
+		<col />
+		<col class="col-status" />
+		<col class="col-options" />
+	</colgroup>
+	<thead>
+		<tr>
+			{# MSG: Play log column header for when the song was played. #}
+			<th class="sortable" data-sort="played_at">
+				{% trans %}Played{% endtrans %}<span class="sort-arrow"></span>
+			</th>
+			{# MSG: Play log column header for who sang the song. #}
+			<th class="sortable" data-sort="performer">
+				{% trans %}Singer{% endtrans %}<span class="sort-arrow"></span>
+			</th>
+			{# MSG: Play log column header for the song that was sung. #}
+			<th class="sortable" data-sort="song">
+				{% trans %}Song{% endtrans %}<span class="sort-arrow"></span>
+			</th>
+			{# MSG: Play log column header for whether the song was played through, skipped, or is still playing. #}
+			{# Screen-reader-only, so the glyph alone -- not the word -- sets the column width. #}
+			<th><span class="is-sr-only">{% trans %}Status{% endtrans %}</span></th>
+			<th></th>
+		</tr>
+	</thead>
+	<tbody id="plays-body"></tbody>
+</table>
+
+{{ pager.pager_controls("plays") }}
+
+<div class="modal queue-sheet-modal" id="play-options-modal">
+	<div class="modal-background"></div>
+	<div class="queue-sheet-card">
+		<header class="queue-sheet-head">
+			<div class="queue-sheet-head-text">
+				<p class="queue-sheet-title" id="play-modal-title"></p>
+			</div>
+			<button class="queue-sheet-close modal-close-btn" type="button" aria-label="close">
+				<i class="ph ph-x"></i>
+			</button>
+		</header>
+		<div class="queue-sheet-body">
+			<a id="opt-add-queue" class="queue-sheet-item" href="#" data-action="queue">
+				<span class="sheet-icon is-green"><i class="ph ph-plus-circle"></i></span>
+				{# MSG: Menu item which adds the song from this play log entry to the queue. #}
+				<span class="sheet-text"><b>{% trans %}Add to queue{% endtrans %}</b></span>
+			</a>
+			{# Icon and label are set by setFavouriteItem() from the play's starred state. #}
+			<a id="opt-favourite-play" class="queue-sheet-item" href="#" data-action="favourite">
+				<span class="sheet-icon is-gold"><i class="ph ph-plus"></i></span>
+				<span class="sheet-text"><b class="opt-fav-label"></b></span>
+			</a>
+			<span id="opt-song-gone" class="queue-sheet-item is-static">
+				<span class="sheet-icon is-muted"><i class="ph ph-info"></i></span>
+				{# MSG: Shown in place of "add to queue" when the song has since been removed from the library. #}
+				<span class="sheet-text"><b>{% trans %}This song is no longer in the library{% endtrans %}</b></span>
+			</span>
+			<a id="opt-delete-play" class="queue-sheet-item is-danger" href="#" data-action="delete">
+				<span class="sheet-icon is-red"><i class="ph ph-trash"></i></span>
+				{# MSG: Menu item which removes this entry from the play log. #}
+				<span class="sheet-text"><b>{% trans %}Delete entry{% endtrans %}</b></span>
+			</a>
+		</div>
+	</div>
+</div>
+
+{% endblock %}

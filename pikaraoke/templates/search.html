@@ -1,0 +1,1433 @@
+{% extends 'base.html' %} {% block scripts %}
+<style>
+	/* --- Search result list ---------------------------------- */
+	ul.search_result_items {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+	}
+	ul.search_result_items li {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0.75rem;
+		padding: 0.75rem;
+	}
+	ul.search_result_items li:nth-child(even) {
+		background-color: var(--bulma-scheme-main-ter);
+	}
+	@media screen and (min-width: 768px) {
+		ul.search_result_items li {
+			flex-direction: row;
+			align-items: center;
+		}
+	}
+
+	/* Thumbnail: full width on mobile, fixed 200px on desktop */
+	#search-results .img-wrapper {
+		position: relative;
+		cursor: pointer;
+		width: 100%;
+		flex-shrink: 0;
+	}
+	@media screen and (min-width: 768px) {
+		#search-results .img-wrapper {
+			width: 200px;
+		}
+	}
+	#search-results .img-frame {
+		position: relative;
+		overflow: hidden;
+		aspect-ratio: 16 / 9;
+	}
+	/* Download progress: a line along the thumbnail's bottom edge that fills to
+	   the right. It sits on top of the picture, so nothing around it moves. */
+	#search-results .img-frame .dl-bar {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 5px;
+		z-index: 3;
+		background: rgba(0, 0, 0, 0.45);
+		pointer-events: none;
+	}
+	#search-results .img-frame .dl-bar i {
+		display: block;
+		height: 100%;
+		width: 0;
+		background: linear-gradient(90deg, #ffd166, #22c55e);
+		box-shadow: 0 0 8px rgba(255, 209, 102, 0.7);
+		transition: width 0.6s ease-out;
+	}
+	#search-results .img-wrapper img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		transition: opacity 0.3s ease;
+	}
+
+	/* Neither has an href -- they are JS actions, so the cursor needs saying */
+	#clear-search,
+	#show-advanced {
+		cursor: pointer;
+	}
+
+	/* Stacked at every width, as it already rendered on mobile: side by side the
+	   two labels form a wide block that squeezes the title into a narrow column. */
+	.search_result_items_actions {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		flex-shrink: 0;
+		gap: 0.5rem;
+	}
+
+	/* Meta: title fills space, button pinned right */
+	.search_result_items_meta {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+		flex: 1;
+		min-width: 0;
+		text-align: left;
+	}
+	.search_result_items_meta > div:first-child {
+		flex: 1;
+		min-width: 0;
+	}
+
+	#search-results .img-wrapper:hover img {
+		opacity: 0.7;
+		box-shadow: 0px 0px 3px 1px var(--bulma-text-weak);
+	}
+
+	/* Semi-transparent circle behind the play icon */
+	#search-results .img-wrapper::before {
+		content: "";
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		width: 80px;
+		height: 80px;
+		background-color: color-mix(in srgb, var(--bulma-black) 60%, transparent);
+		border-radius: 50%;
+		opacity: 0.7;
+		transition: opacity 0.3s ease;
+		pointer-events: none;
+		z-index: 1;
+	}
+
+	#search-results .img-wrapper::after {
+		font-family: "Phosphor";
+		content: "\e3d0";
+		position: absolute;
+		top: 50%;
+		left: 51%;
+		transform: translate(-50%, -50%);
+		font-size: 2rem;
+		color: var(--bulma-white);
+		opacity: 0.9;
+		transition: all 0.3s ease;
+		text-shadow: 0 0 10px color-mix(in srgb, var(--bulma-black) 80%, transparent);
+		pointer-events: none;
+		z-index: 2;
+	}
+
+	/* Hover: full opacity and slight scale on desktop */
+	#search-results .img-wrapper:hover::before {
+		opacity: 1;
+	}
+
+	#search-results .img-wrapper:hover::after {
+		opacity: 1;
+		transform: translate(-50%, -50%) scale(1.2);
+	}
+
+	#modal-js-example {
+		z-index: 60;
+		padding: 16px;
+		box-sizing: border-box;
+	}
+	#modal-js-example .modal-content {
+		margin: 0 auto !important;
+		width: 100% !important;
+		max-width: min(640px, calc(100vw - 32px)) !important;
+		max-height: calc(100dvh - 64px);
+		overflow: hidden;
+		border-radius: 16px;
+		background: #000;
+		box-shadow: 0 16px 48px rgba(0, 0, 0, 0.75);
+	}
+	.video-container {
+		width: 100%;
+		aspect-ratio: 16 / 9;
+		position: relative;
+		background: #000;
+	}
+	.video-container video {
+		display: block;
+		width: 100%;
+		height: 100%;
+		max-width: 100%;
+		object-fit: contain;
+		background: #000;
+	}
+	/* Overlays the dead player so the modal keeps its shape. */
+	#modal-video-error {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		max-width: 90%;
+		text-align: center;
+		z-index: 12;
+	}
+
+	.duration-badge,
+	.library-badge {
+		position: absolute;
+		background: color-mix(in srgb, var(--bulma-black) 80%, transparent);
+		color: var(--bulma-white);
+		font-size: 0.75rem;
+		padding: 2px 4px;
+		border-radius: var(--bulma-radius);
+		pointer-events: none;
+		z-index: 3; /* above the play-icon overlays (z-index 1 and 2) */
+	}
+	.duration-badge {
+		bottom: 4px;
+		right: 4px;
+	}
+	.library-badge {
+		top: 4px;
+		left: 4px;
+		background: var(--bulma-info);
+		color: var(--bulma-info-invert);
+		font-weight: 600;
+	}
+
+	/* Loading overlay for the video preview modal.
+	   Bulma's is-loading only styles buttons/controls, not arbitrary divs,
+	   so we define the spinner here for .modal-content. */
+	.modal-content.is-loading {
+		position: relative;
+	}
+	.modal-content.is-loading::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		background: color-mix(in srgb, var(--bulma-black) 60%, transparent);
+		z-index: 10;
+	}
+	.modal-content.is-loading::after {
+		content: "";
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		width: 2.5rem;
+		height: 2.5rem;
+		margin-top: -1.25rem;
+		margin-left: -1.25rem;
+		border: 3px solid color-mix(in srgb, var(--bulma-white) 30%, transparent);
+		border-top-color: var(--bulma-white);
+		border-radius: 50%;
+		animation: spinAround 0.6s linear infinite;
+		z-index: 11;
+	}
+</style>
+<script>
+	$(function () {
+		const searchInput = document.getElementById("search_string_input");
+
+		const SEARCH_STORAGE_KEY = "palcolivre_search_state_v1";
+
+		function loadPersistedSearchState() {
+			try {
+				const raw = localStorage.getItem(SEARCH_STORAGE_KEY);
+				if (!raw) return null;
+				const parsed = JSON.parse(raw);
+				if (parsed && typeof parsed === "object") return parsed;
+			} catch (_e) {}
+			return null;
+		}
+
+		function persistSearchState() {
+			try {
+				localStorage.setItem(
+					SEARCH_STORAGE_KEY,
+					JSON.stringify({
+						draftQuery: searchState.draftQuery || "",
+						query: searchState.query || "",
+						nonKaraoke: Boolean(searchState.nonKaraoke),
+						status: searchState.status === "searching" ? "searching" : searchState.status,
+						results: Array.isArray(searchState.results) ? searchState.results.slice(0, 60) : [],
+						hasMore: Boolean(searchState.hasMore),
+						nextOffset: searchState.nextOffset || 0,
+						queuedIds: searchState.queuedIds || {},
+					})
+				);
+			} catch (_e) {}
+		}
+
+		// Persistent search state survives BOTH SPA tab switches AND full page reloads!
+		if (!window.__palcoSearchState) {
+			const restored = loadPersistedSearchState();
+			window.__palcoSearchState = {
+				draftQuery: (restored && restored.draftQuery) || "",
+				query: (restored && restored.query) || "",
+				nonKaraoke: Boolean(restored && restored.nonKaraoke),
+				status: (restored && restored.status) || "idle",
+				results: (restored && Array.isArray(restored.results) ? restored.results : []),
+				hasMore: Boolean(restored && restored.hasMore),
+				nextOffset: (restored && restored.nextOffset) || 0,
+				requestId: 0,
+				queuedIds: (restored && restored.queuedIds) || {},
+				fromReload: Boolean(restored),
+			};
+		}
+		const searchState = window.__palcoSearchState;
+
+// "Save for later" files a song in the library (the Songs tab). With that tab
+		// hidden there is nowhere for it to go, so the button is not offered.
+		const saveLaterBtn = window.pikaraokeConfig.showLocalLibrary === false ? "" :
+			'<button class="button search_result_items_download" data-queue="">' +
+				'<span class="icon"><i class="ph ph-download-simple"></i></span>' +
+				'<span>{{ _("Save for later") | forceescape }}</span>' +
+			"</button>";
+
+		function buildResultRowHtml(item, idx) {
+			const safeId = escapeHtml(item.video_id);
+			const safeTitle = escapeHtml(item.title);
+			const safeUrl = escapeHtml(item.url);
+			const safeChannel = item.channel
+				? '<div class="is-size-7 has-text-grey-light">' + escapeHtml(item.channel) + "</div>"
+				: "";
+			const durBadge = item.duration
+				? '<span class="duration-badge">' + escapeHtml(item.duration) + "</span>"
+				: "";
+			const libBadge = item.local_path
+				? '<span class="library-badge">{{ _("In library") | forceescape }}</span>'
+				: "";
+			const queuedMode = searchState.queuedIds[item.video_id];
+			let actionsHtml;
+			const addPlaylistBtn =
+				'<button class="button is-dark js-open-add-playlist" type="button" data-ytid="' +
+				safeId +
+				'" data-title="' +
+				safeTitle +
+				'"' +
+				(item.local_path ? ' data-song-path="' + escapeHtml(item.local_path) + '"' : "") +
+				'>' +
+				'<span class="icon"><i class="ph ph-playlist"></i></span>' +
+				"<span>Playlist</span>" +
+				"</button>";
+			if (item.local_path) {
+				actionsHtml =
+					'<a class="button is-success add-song-link" href="#" data-song="' +
+					encodeURIComponent(item.local_path) +
+					'">' +
+					'<span class="icon"><i class="ph ph-plus-circle"></i></span>' +
+					'<span>{{ _("Add to queue") | forceescape }}</span>' +
+					"</a>" +
+					addPlaylistBtn;
+			} else if (queuedMode === "playing") {
+				actionsHtml =
+					'<button class="button is-warning is-light search_result_items_unqueue" type="button">' +
+					'<span class="icon"><i class="ph ph-stop-circle"></i></span>' +
+					"<span>Tocando · Parar</span>" +
+					"</button>" +
+					addPlaylistBtn +
+saveLaterBtn;
+			} else if (queuedMode) {
+				actionsHtml =
+					'<button class="button is-danger is-light search_result_items_unqueue" type="button">' +
+					'<span class="icon"><i class="ph ph-x-circle"></i></span>' +
+					"<span>Na fila · Tirar</span>" +
+					"</button>" +
+					addPlaylistBtn +
+saveLaterBtn;
+			} else {
+				actionsHtml =
+					'<button class="button is-success search_result_items_download" data-queue="1">' +
+					'<span class="icon"><i class="ph ph-plus-circle"></i></span>' +
+					'<span>{{ _("Add to queue") | forceescape }}</span>' +
+					"</button>" +
+					addPlaylistBtn +
+saveLaterBtn;
+			}
+			return (
+				'<li data-ytID="' + safeId + '" data-ytTitle="' + safeTitle + '" value="' + safeUrl + '" data-index="' + idx + '">' +
+					'<div class="img-wrapper" data-url="' + safeUrl + '">' +
+						'<div class="img-frame">' +
+							'<img src="https://img.youtube.com/vi/' + safeId + '/mqdefault.jpg" />' +
+							libBadge +
+							durBadge +
+						"</div>" +
+					"</div>" +
+					'<div class="search_result_items_meta">' +
+						"<div>" +
+							safeTitle +
+							safeChannel +
+							'<a href="' + safeUrl + '" target="_blank" rel="noopener noreferrer" class="is-size-7 has-text-info">YouTube ↗</a>' +
+						"</div>" +
+						'<div class="search_result_items_actions">' + actionsHtml + "</div>" +
+					"</div>" +
+				"</li>"
+			);
+		}
+
+		function syncClearButtonVisibility() {
+			const inputEl = document.getElementById("search_string_input");
+			const hasText = Boolean(inputEl && inputEl.value.length > 0);
+			const hasResults =
+				searchState.status === "searching" ||
+				(searchState.status === "done" && Boolean(searchState.query));
+			$("#clear-search").toggle(hasText || hasResults);
+		}
+
+		function renderSearchStateIntoDom() {
+			const $loader = $("#searching_loader");
+			const $container = $("#container_search_result");
+			const $list = $("#search-results");
+			const $searchBtn = $("#search-link");
+			const $loadMoreWrap = $("#load-more-wrap");
+			if (!$list.length) return;
+			syncClearButtonVisibility();
+
+			if (searchState.status === "searching") {
+				$loader.removeClass("is-hidden");
+				$("#searching_loader #search_term").text(searchState.query);
+				$searchBtn.attr("disabled", "true").addClass("is-loading");
+				$container.hide();
+				return;
+			}
+
+			$loader.addClass("is-hidden");
+			$searchBtn.removeAttr("disabled").removeClass("is-loading");
+
+			if (searchState.status === "done" && searchState.query) {
+				$("#result_search_term").text(searchState.query);
+				$list.empty();
+				if (searchState.results.length === 0) {
+					$list.html('<li class="has-text-grey-light">Nenhum resultado encontrado para esta busca.</li>');
+					$loadMoreWrap.empty();
+				} else {
+					searchState.results.forEach(function (item, idx) {
+						$list.append(buildResultRowHtml(item, idx));
+					});
+					if (searchState.hasMore) {
+						$loadMoreWrap.html(
+							'<button id="load-more-results" type="button" class="button is-fullwidth is-warning is-outlined"' +
+								' data-query="' + escapeHtml(searchState.query) + '"' +
+								' data-non-karaoke="' + (searchState.nonKaraoke ? "true" : "false") + '"' +
+								' data-offset="' + searchState.nextOffset + '">' +
+								'<span class="icon"><i class="ph ph-plus-circle"></i></span>' +
+								"<span>Carregar mais resultados</span>" +
+							"</button>"
+						);
+					} else {
+						$loadMoreWrap.html(
+							'<p class="is-size-7 has-text-grey has-text-centered py-2">Todos os resultados disponíveis foram carregados.</p>'
+						);
+					}
+				}
+				$container.show();
+			} else if (searchState.status === "idle") {
+				$container.hide();
+				$list.empty();
+			}
+		}
+		window.__palcoRenderSearchState = renderSearchStateIntoDom;
+
+		$(".direct-download").click(function () {
+			const url = $("#direct-download-url").val();
+			if (!url) return;
+			const $btn = $(this);
+			$(".direct-download").attr("disabled", true);
+			$btn.addClass("is-loading");
+			requestDownload(url, "", Boolean(this.dataset.queue), function (accepted, data) {
+				$btn.removeClass("is-loading");
+				if (accepted && data && (data.mode === "stream" || data.mode === "local")) {
+					if (data.queued) {
+						showNotification(data.message || "Música adicionada à fila!", "is-success");
+						$("#direct-download-url").val("");
+					} else {
+						showNotification(data.message || "Não foi possível adicionar à fila.", "is-warning");
+						$(".direct-download").removeAttr("disabled");
+					}
+					return;
+				}
+				if (accepted) {
+					// Clearing the box leaves both buttons disabled via the input handler,
+					// so the same URL cannot be sent twice while it waits in the queue.
+					$("#direct-download-url").val("");
+				} else {
+					$(".direct-download").removeAttr("disabled");
+				}
+			});
+		});
+
+		function runSearch() {
+			const term = searchInput.value.trim();
+			if (!term) return;
+			const nonKaraoke = $("#include-non-karaoke").is(":checked");
+			const reqId = ++searchState.requestId;
+
+			searchState.draftQuery = term;
+			searchState.query = term;
+			searchState.nonKaraoke = nonKaraoke;
+			searchState.status = "searching";
+			searchState.results = [];
+			searchState.hasMore = false;
+			searchState.nextOffset = 0;
+			searchState.fromReload = false;
+			persistSearchState();
+
+			// Drop the keyboard before the wait: it covers the loader now and the
+			// results when they land.
+			searchInput.blur();
+			renderSearchStateIntoDom();
+
+			// Keep running in the background even if the user switches to Palco/Fila/Músicas!
+			const params = new URLSearchParams({
+				q: term,
+				non_karaoke: nonKaraoke ? "true" : "false",
+				offset: "0",
+				count: "10",
+			});
+			fetch(window.pikaraokeConfig.basePath + "/api/search/more?" + params.toString(), {
+				credentials: "same-origin",
+			})
+				.then(function (resp) {
+					if (!resp.ok) throw new Error("Search HTTP " + resp.status);
+					return resp.json();
+				})
+				.then(function (data) {
+					if (reqId !== searchState.requestId) return;
+					searchState.results = (data && data.results) || [];
+					searchState.hasMore = Boolean(data && data.has_more);
+					searchState.nextOffset = (data && data.next_offset) || searchState.results.length;
+					searchState.status = "done";
+					persistSearchState();
+
+					const onSearchPage = Boolean(document.getElementById("search_string_input"));
+					if (onSearchPage && typeof window.__palcoRenderSearchState === "function") {
+						window.__palcoRenderSearchState();
+					} else if (typeof showNotification === "function") {
+						showNotification(
+							"Busca pronta: " + searchState.results.length + " resultado(s) para '" + term + "'",
+							"is-success"
+						);
+					}
+				})
+				.catch(function () {
+					if (reqId !== searchState.requestId) return;
+					searchState.status = "error";
+					const onSearchPage = Boolean(document.getElementById("search_string_input"));
+					if (onSearchPage) {
+						$("#searching_loader").addClass("is-hidden");
+						$("#search-link").removeAttr("disabled").removeClass("is-loading");
+					}
+					if (typeof showNotification === "function") {
+						showNotification("Erro ao buscar no YouTube. Tente novamente.", "is-danger");
+					}
+				});
+		}
+
+		$("#search-link").on("click", function (e) {
+			e.preventDefault();
+			runSearch();
+		});
+
+		// The input submits on Enter rather than firing per keystroke, so this page
+		// needs no IME composition handling. The Songs page filter does fire per
+		// keystroke and handles composition there.
+		searchInput.addEventListener("input", function () {
+			searchState.draftQuery = searchInput.value;
+			persistSearchState();
+			syncClearButtonVisibility();
+		});
+
+		searchInput.addEventListener("keypress", function (e) {
+			if (e.which === 13) {
+				e.preventDefault();
+				runSearch();
+			}
+		});
+
+		$("#clear-search").on("click", function (e) {
+			e.preventDefault();
+			searchState.requestId++;
+			searchState.draftQuery = "";
+			searchState.query = "";
+			searchState.status = "idle";
+			searchState.results = [];
+			searchState.hasMore = false;
+			searchState.nextOffset = 0;
+			searchState.queuedIds = {};
+			try { localStorage.removeItem(SEARCH_STORAGE_KEY); } catch (_e) {}
+			searchInput.value = "";
+			renderSearchStateIntoDom();
+			searchInput.focus();
+		});
+
+		// Hydrate from server-rendered ?search_string=... OR restore persisted search state
+		const qSearchString = new URLSearchParams(window.location.search).get("search_string");
+		if (qSearchString) {
+			searchInput.value = qSearchString;
+			searchState.draftQuery = qSearchString;
+			// Snapshot server-rendered rows into persistent state so leaving/reloading keeps them!
+			const serverRows = $("#search-results > li");
+			if (serverRows.length) {
+				searchState.query = qSearchString;
+				searchState.nonKaraoke = new URLSearchParams(window.location.search).get("non_karaoke") === "true";
+				searchState.status = "done";
+				searchState.results = serverRows.map(function () {
+					const $li = $(this);
+					const $addLink = $li.find("a.add-song-link");
+					return {
+						video_id: $li.attr("data-ytID") || "",
+						title: $li.attr("data-ytTitle") || "",
+						url: $li.attr("value") || "",
+						channel: $li.find(".search_result_items_meta .is-size-7.has-text-grey-light").text() || "",
+						duration: $li.find(".duration-badge").text() || "",
+						local_path: $addLink.length ? decodeURIComponent($addLink.attr("data-song") || "") : null,
+					};
+				}).get();
+				searchState.nextOffset = searchState.results.length;
+				searchState.hasMore = true;
+				persistSearchState();
+			}
+		} else if (searchState.query && searchState.status === "searching" && searchState.fromReload) {
+			// Page was reloaded mid-search -> resume the search automatically!
+			searchInput.value = searchState.query;
+			$("#include-non-karaoke").prop("checked", Boolean(searchState.nonKaraoke));
+			searchState.fromReload = false;
+			runSearch();
+		} else if (searchState.query && (searchState.status === "searching" || searchState.status === "done")) {
+			searchInput.value = searchState.draftQuery || searchState.query;
+			$("#include-non-karaoke").prop("checked", Boolean(searchState.nonKaraoke));
+			searchState.fromReload = false;
+			renderSearchStateIntoDom();
+		} else if (searchState.draftQuery) {
+			searchInput.value = searchState.draftQuery;
+		} else {
+			// Only on a fresh page. Focusing a results page pops the mobile keyboard
+			// over the results the search just produced; Clear and tapping the box
+			// are the ways back in.
+			searchInput.focus();
+		}
+		syncClearButtonVisibility();
+
+		// A disclosure, not a setting: the panel starts hidden via its inline style.
+		$("#show-advanced").on("click", function (e) {
+			e.preventDefault();
+			var expanded = $(this).attr("aria-expanded") === "true";
+			$(this).attr("aria-expanded", !expanded);
+			$("#advanced-settings").slideToggle(120);
+		});
+
+		// handle direct download url input change
+		$("#direct-download-url").on("input", function () {
+			$(".direct-download").attr("disabled", !isYoutubeURL($(this).val()));
+		});
+
+		loadSingerList();
+
+		// "Include non-karaoke matches" is the only setting left on this page. Its
+		// initial state is rendered from the cookie server-side so the switch never
+		// animates into position on load; here we only persist later changes.
+		$("#include-non-karaoke").change(function () {
+			Cookies.set("include-non-karaoke", $(this).is(":checked"), {
+				expires: 365,
+			});
+		});
+
+		// This POST only hands the song to the download worker, which runs yt-dlp
+		// afterwards, so no caller may report that the file has arrived. Completion
+		// comes back later on the song_downloaded socket event.
+		function requestDownload(songUrl, songTitle, addToQueue, onSettled) {
+			resolveSinger().done(function (name) {
+				$.ajax({
+					url: "{{ url_for('search_api.download') }}",
+					type: "POST",
+					contentType: "application/json",
+					data: JSON.stringify({
+						song_url: songUrl,
+						song_title: songTitle || "",
+						song_added_by: name,
+						queue: addToQueue,
+					}),
+					success: function (data) { onSettled(true, data); },
+					error: function () { onSettled(false, null); },
+				});
+			}).fail(function () {
+				// Dialog dismissed: undo the pending state the caller showed.
+				onSettled(false, null);
+			});
+		}
+
+		// Replaces the download choice for as long as the song is with the worker:
+		// the file does not exist yet, so downloading it again and queueing it are
+		// both invalid. The displaced markup is kept for restoreChoice.
+		function showPending($actions, $clicked) {
+			if ($actions.data("choiceHtml") === undefined) {
+				$actions.data("choiceHtml", $actions.html());
+			}
+			// Only the clicked button turns into a status chip. "Add to queue" waits
+			// (the file does not exist yet) but stays visible, and Playlist stays
+			// usable, so the row never loses its buttons while the worker runs.
+			$actions.find(".search_result_items_download").not($clicked)
+				.addClass("is-static").prop("disabled", true);
+			$clicked.replaceWith(
+				'<span class="button is-static search_result_items_pending">' +
+					'<span class="icon"><i class="ph ph-download-simple"></i></span>' +
+					// {# MSG: Status shown on a search result that has been requested but has not arrived yet. #}
+					'<span>{{ _("Adding...") | forceescape }}</span>' +
+				"</span>"
+			);
+		}
+
+// Download progress drawn along the bottom edge of the thumbnail: no layout
+		// change, just a coloured line growing to the right. It polls the downloads
+		// status only while a row is waiting for its file, and disappears when done.
+		let downloadPoll = null;
+
+		function setRowProgress($row, percent) {
+			const $frame = $row.find(".img-frame");
+			if (!$frame.length) return;
+			let $bar = $frame.find(".dl-bar");
+			if (!$bar.length) {
+				$bar = $('<div class="dl-bar"><i></i></div>').appendTo($frame);
+			}
+			$bar.find("i").css("width", Math.max(0, Math.min(100, percent)) + "%");
+		}
+
+		function clearRowProgress($row) {
+			const $bar = $row.find(".dl-bar");
+			if (!$bar.length) return;
+			$bar.find("i").css("width", "100%");
+			setTimeout(function () { $bar.remove(); }, 450);
+		}
+
+		function pollDownloads() {
+			const $pending = $("#search-results li").filter(function () {
+				return $(this).find(".search_result_items_pending").length > 0;
+			});
+			if (!$pending.length) {
+				downloadPoll = null;
+				return;
+			}
+			$.getJSON(window.pikaraokeConfig.basePath + "/api/queue/downloads", function (st) {
+				const active = st && st.active;
+				$pending.each(function () {
+					const $li = $(this);
+					const isActive = active && active.url && active.url === $li.attr("value");
+					setRowProgress($li, isActive ? (active.progress || 0) : 0);
+				});
+			}).always(function () {
+				downloadPoll = setTimeout(pollDownloads, 700);
+			});
+		}
+
+		function startDownloadPoll() {
+			if (downloadPoll) return;
+			downloadPoll = setTimeout(pollDownloads, 150);
+		}
+
+		function restoreChoice($actions) {
+			const html = $actions.data("choiceHtml");
+			if (html !== undefined) {
+				$actions.html(html);
+			}
+		}
+
+		// Rewrites a row into the state the server renders for a song it already
+		// holds. The anchor needs no binding of its own: base.html delegates
+		// add-song-link clicks from the document and reads the path from data-song.
+		function showInLibrary($row, path) {
+			$row.find(".search_result_items_actions").html(
+				'<a class="button is-success add-song-link" href="#" data-song="' + encodeURIComponent(path) + '">' +
+					'<span class="icon"><i class="ph ph-plus-circle"></i></span>' +
+					// {# MSG: Button which adds an already-downloaded song to the queue. #}
+'<span>{{ _("Add to queue") | forceescape }}</span>' +
+"</a>" +
+'<button class="button is-dark js-open-add-playlist" type="button" data-ytid="' + escapeHtml($row.attr("data-ytID") || "") +
+	'" data-title="' + escapeHtml($row.attr("data-ytTitle") || "") + '" data-song-path="' + escapeHtml(path) + '">' +
+	'<span class="icon"><i class="ph ph-playlist"></i></span><span>Playlist</span>' +
+"</button>"
+);
+const $frame = $row.find(".img-frame");
+			if (!$frame.find(".library-badge").length) {
+				// {# MSG: Badge on a YouTube search result marking a song that is already downloaded. #}
+				$frame.prepend('<span class="library-badge">{{ _("In library") | forceescape }}</span>');
+			}
+		}
+
+		// Morph ONLY the primary queue button in-place (zero layout jump, zero blink!)
+		function setPrimaryActionBtn($btn, state) {
+			if (!$btn || !$btn.length) return;
+			$btn.removeClass("is-loading is-success is-danger is-warning is-light search_result_items_download search_result_items_unqueue")
+				.prop("disabled", false);
+			if (state === "playing") {
+				$btn.addClass("is-warning is-light search_result_items_unqueue")
+					.removeAttr("data-queue")
+					.html('<span class="icon"><i class="ph ph-stop-circle"></i></span><span>Tocando · Parar</span>');
+			} else if (state === "queued") {
+				$btn.addClass("is-danger is-light search_result_items_unqueue")
+					.removeAttr("data-queue")
+					.html('<span class="icon"><i class="ph ph-x-circle"></i></span><span>Na fila · Tirar</span>');
+} else if ($btn.attr("data-song")) {
+	// A song already in the library goes back to its plain "Add to queue" link.
+	$btn.replaceWith(
+		'<a class="button is-success add-song-link" href="#" data-song="' + $btn.attr("data-song") + '">' +
+			'<span class="icon"><i class="ph ph-plus-circle"></i></span>' +
+			'<span>{{ _("Add to queue") | forceescape }}</span>' +
+		"</a>"
+	);
+} else {
+$btn.addClass("is-success search_result_items_download")
+.attr("data-queue", "1")
+					.html('<span class="icon"><i class="ph ph-plus-circle"></i></span><span>{{ _("Add to queue") | forceescape }}</span>');
+			}
+		}
+
+		// Sync button states in-place against live queue + now_playing (never re-renders the whole list!)
+		function syncSearchRowButtonsWithServer() {
+			if (!$("#search-results > li").length) return;
+			$.when(
+				$.get(window.pikaraokeConfig.basePath + "/api/get_queue"),
+				$.get(window.pikaraokeConfig.basePath + "/api/now_playing")
+			).done(function (qResp, npResp) {
+				const liveQueue = Array.isArray(qResp[0]) ? qResp[0] : [];
+				const np = npResp[0] || {};
+				const playingId =
+					np.now_playing_youtube_id ||
+					(np.loading_song && np.loading_song.youtube_id) ||
+					null;
+				const activeMap = {};
+				liveQueue.forEach(function (q) {
+					if (q && q.youtube_id) activeMap[q.youtube_id] = "queued";
+				});
+				if (playingId) {
+					activeMap[playingId] = "playing";
+				}
+				searchState.queuedIds = activeMap;
+
+				$("#search-results > li").each(function () {
+					const $li = $(this);
+					const ytId = $li.attr("data-ytID");
+					if (!ytId) return;
+const $primary = $li.find(".search_result_items_actions").children().first();
+if (!$primary.length || $primary.hasClass("is-loading") || $primary.hasClass("is-static")) return;
+const desired = activeMap[ytId] || "idle";
+// A song already in the library shows a plain "Add to queue" link; once queued
+// or playing it becomes the same "Tirar / Parar" button.
+if ($primary.is("a.add-song-link")) {
+	if (desired === "idle") return;
+	const $swap = $('<button class="button" type="button"></button>')
+		.attr("data-song", $primary.attr("data-song"));
+	$primary.replaceWith($swap);
+	setPrimaryActionBtn($swap, desired);
+	return;
+}
+					const isUnqueue = $primary.hasClass("search_result_items_unqueue");
+					const isPlaying = $primary.hasClass("is-warning");
+					const current = isUnqueue ? (isPlaying ? "playing" : "queued") : "idle";
+					if (desired !== current) {
+						setPrimaryActionBtn($primary, desired);
+					}
+				});
+			});
+		}
+
+		// Delegated and scoped to the download class: rows for songs already in
+		// the library render an anchor instead of a button, and an unconditional
+		// querySelector("button") would throw on them. data-queue carries the
+		// intent, so "Add to queue" and "Save for later" share one handler.
+		$("#search-results").on("click", ".search_result_items_download", function () {
+			const $btn = $(this);
+			if ($btn.hasClass("is-loading")) return;
+			const item = this.closest("li");
+			const $actions = $btn.closest(".search_result_items_actions");
+			const wantQueue = Boolean(this.dataset.queue);
+			// Spin ONLY the clicked button — keeps layout 100% steady with zero blink!
+			$btn.addClass("is-loading").prop("disabled", true);
+			requestDownload(
+				item.getAttribute("value"),
+				item.getAttribute("data-ytTitle"),
+				wantQueue,
+				function (accepted, data) {
+					if (!accepted) {
+						$btn.removeClass("is-loading").prop("disabled", false);
+						return;
+					}
+					if (data && (data.mode === "stream" || data.mode === "local")) {
+						if (data.queued) {
+							const ytId = item.getAttribute("data-ytID");
+							if (ytId) searchState.queuedIds[ytId] = "queued";
+							showNotification(data.message || "Música adicionada à fila!", "is-success");
+							setPrimaryActionBtn($btn, "queued");
+						} else {
+							showNotification(data.message || "Música já está na fila.", "is-warning");
+							$btn.removeClass("is-loading").prop("disabled", false);
+						}
+						return;
+					}
+// Classic background download mode ("Save for later" or streaming disabled)
+showPending($actions, $btn);
+startDownloadPoll();
+				}
+			);
+		});
+
+		// Undo / remove from queue OR stop immediately on stage — mutates ONLY the button in-place!
+		$("#search-results").on("click", ".search_result_items_unqueue", function () {
+			const $btn = $(this);
+			if ($btn.hasClass("is-loading")) return;
+			const item = this.closest("li");
+			const ytId = item ? item.getAttribute("data-ytID") : "";
+			if (!ytId) return;
+
+			$btn.addClass("is-loading").prop("disabled", true);
+			$.ajax({
+				url: window.pikaraokeConfig.basePath + "/api/queue/unqueue",
+				type: "POST",
+				contentType: "application/json",
+				data: JSON.stringify({ video_id: ytId }),
+				success: function (res) {
+					delete searchState.queuedIds[ytId];
+					showNotification((res && res.message) || "Removida da fila.", "is-info");
+					setPrimaryActionBtn($btn, "idle");
+				},
+				error: function () {
+					$btn.removeClass("is-loading").prop("disabled", false);
+					showNotification("Não foi possível tirar da fila agora.", "is-danger");
+				},
+			});
+		});
+
+		// Sync button state smoothly on visit and whenever playback/queue changes
+		if (searchState.status === "done" && searchState.results.length > 0) {
+			syncSearchRowButtonsWithServer();
+		}
+		window.onPageSocket("queue_update", syncSearchRowButtonsWithServer);
+		window.onPageSocket("now_playing", syncSearchRowButtonsWithServer);
+
+		window.onPageSocket("song_downloaded", function (data) {
+			if (!data || !data.youtube_id) return;
+			const $row = $("#search-results li[data-ytID='" + data.youtube_id + "']");
+if ($row.length) {
+clearRowProgress($row);
+showInLibrary($row, data.path);
+}
+		});
+
+		window.onPageSocket("download_stopped", function () {
+			// A failed download emits no song_downloaded, so a row still pending once
+			// the worker has drained is never getting its file. Hand the choice back.
+$(".search_result_items_pending").each(function () {
+const $a = $(this).closest(".search_result_items_actions");
+clearRowProgress($a.closest("li"));
+restoreChoice($a);
+});
+		});
+
+		const previewModal = document.getElementById("modal-js-example");
+		const previewVideo = document.getElementById("modal-video");
+		const previewContent = previewModal.querySelector(".modal-content");
+		const previewCloseButton = previewModal.querySelector(".modal-close");
+		const previewError = document.getElementById("modal-video-error");
+
+		// Fetching a stream URL takes seconds, long enough to close the modal or click
+		// another thumbnail, so only the response for the preview on screen is applied.
+		let previewRequestId = 0;
+		let previewPageUrl = null;
+		let previewRetried = false;
+
+		// A refused stream is common enough that one silent re-request beats a failure,
+		// whether the server gave up or the browser could not play what it returned.
+		const retryOrFailPreview = function () {
+			if (!previewRetried) {
+				previewRetried = true;
+				previewContent.classList.add("is-loading");
+				requestPreview(previewPageUrl, previewRequestId);
+				return;
+			}
+			previewContent.classList.remove("is-loading");
+			previewError.style.display = "block";
+		};
+
+		const requestPreview = function (videoUrl, requestId) {
+			$.ajax({
+				url: "{{ url_for('search_api.preview') }}" + "?url=" + encodeURIComponent(videoUrl),
+				type: "get",
+				success: function (data) {
+					if (requestId !== previewRequestId) return;
+					previewVideo.src = data.stream_url;
+					previewVideo.load();
+					previewVideo.play().catch(function () {});
+				},
+				error: function () {
+					if (requestId !== previewRequestId) return;
+					retryOrFailPreview();
+				},
+			});
+		};
+
+		// Registered once; clearing the spinner is idempotent.
+		previewVideo.addEventListener("playing", function () {
+			previewContent.classList.remove("is-loading");
+			previewError.style.display = "none";
+		});
+		previewVideo.addEventListener("error", function () {
+			// Detaching the source during teardown also fires error; ignore that.
+			if (!previewModal.classList.contains("is-active")) return;
+			retryOrFailPreview();
+		});
+
+		const closePreview = function () {
+			previewRequestId++;
+			previewModal.classList.remove("is-active");
+			previewContent.classList.remove("is-loading");
+			previewError.style.display = "none";
+			previewVideo.pause();
+			// Detach rather than set src="", which resolves to the page URL and makes
+			// the browser fetch this HTML as media.
+			previewVideo.removeAttribute("src");
+			previewVideo.load();
+		};
+
+		previewCloseButton.onclick = closePreview;
+		previewModal.querySelector(".modal-background").onclick = closePreview;
+
+		$("#search-results").on("click", ".img-wrapper", function () {
+			const videoUrl = $(this).data("url");
+			const requestId = ++previewRequestId;
+			previewPageUrl = videoUrl;
+			previewRetried = false;
+
+			previewModal.classList.add("is-active");
+			previewContent.classList.add("is-loading");
+			previewError.style.display = "none";
+			previewCloseButton.focus();
+
+			// Unlock autoplay on iOS: Safari only ties play() to a gesture when it is
+			// called in the handler. load() aborts this promise, so nothing chains to it.
+			previewVideo.play().catch(function () {});
+
+			requestPreview(videoUrl, requestId);
+		});
+
+		// Load more YouTube search results inline (delegated so dynamically rendered buttons work too!)
+		$(document).off("click.loadmore").on("click.loadmore", "#load-more-results", function () {
+			const $btn = $(this);
+			if ($btn.hasClass("is-loading")) return;
+			const query = $btn.attr("data-query") || searchState.query || "";
+			const nonKaraoke = String($btn.attr("data-non-karaoke")) === "true";
+			const offset = parseInt($btn.attr("data-offset"), 10) || $("#search-results > li").length;
+			const seenIds = $("#search-results > li").map(function () {
+				return this.getAttribute("data-ytID") || "";
+			}).get().filter(Boolean);
+			const reqId = searchState.requestId;
+
+			$btn.addClass("is-loading").prop("disabled", true);
+			const params = new URLSearchParams({
+				q: query,
+				non_karaoke: nonKaraoke ? "true" : "false",
+				offset: String(offset),
+				count: "10",
+				exclude: seenIds.join(","),
+			});
+			fetch(window.pikaraokeConfig.basePath + "/api/search/more?" + params.toString(), {
+				credentials: "same-origin",
+			})
+				.then(function (resp) {
+					if (!resp.ok) throw new Error("HTTP " + resp.status);
+					return resp.json();
+				})
+				.then(function (data) {
+					if (reqId !== searchState.requestId) return;
+					const items = (data && data.results) || [];
+					searchState.results = searchState.results.concat(items);
+					searchState.hasMore = Boolean(data && data.has_more && items.length > 0);
+					searchState.nextOffset = (data && data.next_offset) || (offset + items.length);
+					persistSearchState();
+
+					const $list = $("#search-results");
+					if ($list.length) {
+						const startIdx = $list.children("li").length;
+						items.forEach(function (item, idx) {
+							$list.append(buildResultRowHtml(item, startIdx + idx));
+						});
+						const $liveBtn = $("#load-more-results");
+						$liveBtn.removeClass("is-loading").prop("disabled", false);
+						if (searchState.hasMore) {
+							$liveBtn.attr("data-offset", searchState.nextOffset);
+						} else {
+							$("#load-more-wrap").html(
+								'<p class="is-size-7 has-text-grey has-text-centered py-2">Todos os resultados disponíveis foram carregados.</p>'
+							);
+						}
+					} else if (typeof showNotification === "function" && items.length > 0) {
+						showNotification("Mais " + items.length + " resultado(s) carregados na aba Buscar!", "is-success");
+					}
+				})
+				.catch(function () {
+					$("#load-more-results").removeClass("is-loading").prop("disabled", false);
+					if (typeof showNotification === "function") {
+						showNotification("Não foi possível carregar mais resultados agora.", "is-danger");
+					}
+				});
+		});
+
+		// Quick Add-to-Playlist modal from Search results
+		var pendingPlaylistSong = null;
+
+		function closeAddToPlaylistModal() {
+			$("#add-to-playlist-modal").removeClass("is-active");
+			pendingPlaylistSong = null;
+		}
+
+		function loadPlaylistsIntoPicker() {
+			var $list = $("#add-to-playlist-list");
+			$list.html('<p class="is-size-7 has-text-grey-light">Carregando playlists...</p>');
+			$.get(window.pikaraokeConfig.basePath + "/api/party/playlists", function (data) {
+				var playlists = (data && data.playlists) || [];
+				$list.empty();
+				if (!playlists.length) {
+					$list.html('<p class="is-size-7 has-text-grey-light mb-2">Você ainda não tem playlists. Crie uma logo abaixo!</p>');
+					return;
+				}
+				playlists.forEach(function (pl) {
+					$list.append(
+						'<button type="button" class="pl-pick js-pick-playlist-target" data-id="' + pl.id + '" data-name="' + escapeHtml(pl.name) + '">' +
+								'<span class="sheet-icon is-gold"><i class="ph ph-playlist"></i></span>' +
+								'<span class="pl-pick-name">' + escapeHtml(pl.name) + '</span>' +
+								'<span class="pl-pick-count">' + pl.item_count + '</span>' +
+							'</button>'
+					);
+				});
+			}).fail(function () {
+				$list.html('<p class="is-size-7 has-text-danger">Não foi possível carregar as playlists.</p>');
+			});
+		}
+
+		$(document).off("click.searchpl").on("click.searchpl", ".js-open-add-playlist", function () {
+			var $btn = $(this);
+			var $li = $btn.closest("li");
+			pendingPlaylistSong = {
+				youtube_id: $btn.attr("data-ytid") || ($li.attr("data-ytID") || ""),
+				song_title: $btn.attr("data-title") || ($li.attr("data-ytTitle") || ""),
+				song_path: $btn.attr("data-song-path") || ""
+			};
+			$("#add-to-playlist-song-title").text(pendingPlaylistSong.song_title);
+			$("#quick-new-playlist-name").val("");
+			$("#add-to-playlist-modal").addClass("is-active");
+			loadPlaylistsIntoPicker();
+		});
+
+		$(document).on("click.searchpl", ".js-close-add-playlist", function () {
+			closeAddToPlaylistModal();
+		});
+
+		$(document).on("click.searchpl", ".js-pick-playlist-target", function () {
+			if (!pendingPlaylistSong) return;
+			var $btn = $(this);
+			var plId = $btn.attr("data-id");
+			var plName = $btn.attr("data-name") || "playlist";
+			$btn.addClass("is-loading").prop("disabled", true);
+			$.ajax({
+				url: window.pikaraokeConfig.basePath + "/api/party/playlists/" + plId + "/items",
+				method: "POST",
+				contentType: "application/json",
+				data: JSON.stringify(pendingPlaylistSong)
+			}).done(function () {
+				showNotification("Adicionada à playlist '" + plName + "'!", "is-success");
+				closeAddToPlaylistModal();
+			}).fail(function () {
+				$btn.removeClass("is-loading").prop("disabled", false);
+				showNotification("Não foi possível adicionar à playlist.", "is-danger");
+			});
+		});
+
+		$(document).off("submit.searchpl").on("submit.searchpl", "#quick-create-playlist-form", function (e) {
+			e.preventDefault();
+			if (!pendingPlaylistSong) return;
+			var name = ($("#quick-new-playlist-name").val() || "").trim();
+			if (!name) return;
+			var $btn = $("#quick-create-playlist-btn");
+			$btn.addClass("is-loading").prop("disabled", true);
+			$.ajax({
+				url: window.pikaraokeConfig.basePath + "/api/party/playlists",
+				method: "POST",
+				contentType: "application/json",
+				data: JSON.stringify({ name: name, created_by: getUserCookie() || "Anfitrião" })
+			}).done(function (res) {
+				var newPl = res && res.playlist;
+				if (!newPl) {
+					closeAddToPlaylistModal();
+					return;
+				}
+				$.ajax({
+					url: window.pikaraokeConfig.basePath + "/api/party/playlists/" + newPl.id + "/items",
+					method: "POST",
+					contentType: "application/json",
+					data: JSON.stringify(pendingPlaylistSong)
+				}).done(function () {
+					showNotification("Criada '" + newPl.name + "' e música adicionada!", "is-success");
+					closeAddToPlaylistModal();
+				}).fail(function () {
+					showNotification("Playlist criada, mas falhou ao adicionar a música.", "is-warning");
+					closeAddToPlaylistModal();
+				});
+			}).fail(function () {
+				showNotification("Não foi possível criar a playlist.", "is-danger");
+			}).always(function () {
+				$btn.removeClass("is-loading").prop("disabled", false);
+			});
+		});
+	});
+
+	function isYoutubeURL(s) {
+		if (s.includes("http")) {
+			return s.includes("youtube.com/watch?v=") || s.includes("youtube.com/v/") || s.includes("youtu.be/");
+		} else {
+			return false;
+		}
+	}
+</script>
+{% endblock %} {% block header %}
+{% if stream_online_mode %}
+<p class="subtitle mb-3" style="font-size: clamp(0.85rem, 3.7vw, 1rem); white-space: nowrap;">Adicione músicas via stream do YouTube</p>
+{% else %}
+<p class="subtitle mb-3" style="font-size: clamp(0.85rem, 3.7vw, 1rem); white-space: nowrap;">Baixe novas músicas do YouTube</p>
+{% endif %}
+{% endblock %} {% block content %}
+
+<div>
+	{% include 'partials/singer_field.html' %}
+	<div class="field">
+		<div id="search-field" class="field has-addons mb-0">
+			<div class="control has-icons-left is-expanded">
+				<input
+					id="search_string_input"
+					class="input"
+					type="text"
+					autocomplete="off"
+					placeholder="Buscar música ou artista..."
+					aria-label="{{ _('Search YouTube by title, artist...') }}"
+				/>
+				<span class="icon is-small is-left"><i class="ph ph-magnifying-glass"></i></span>
+			</div>
+			<div class="control">
+				{# MSG: Submit button on the search form for searching YouTube. #}
+				<a class="button is-warning" id="search-link">{% trans %}Search{% endtrans %}</a>
+			</div>
+		</div>
+		<div id="search-options" class="mt-4 mb-4">
+			<div class="mb-3">
+				<label class="checkbox is-flex is-align-items-center is-gap-2 is-size-6">
+					<input type="checkbox" class="switch" id="include-non-karaoke" name="include-non-karaoke" {% if request.cookies.get('include-non-karaoke') == 'true' %}checked{% endif %} />
+					<span>{# MSG: Checkbox label which enables matching songs which are not karaoke versions (i.e. the songs still
+					have a singer and are not just instrumentals.) #} {% trans %}Include non-karaoke matches{% endtrans %}</span>
+				</label>
+			</div>
+			<div class="is-flex is-align-items-center is-justify-content-space-between is-gap-3 pt-1">
+				{# MSG: Link which clears the text from the search box. #}
+				<a id="clear-search" class="button is-small is-danger is-outlined" style="display: none;">
+					<span class="icon"><i class="ph ph-x-circle"></i></span>
+					<span>{% trans %}Clear{% endtrans %}</span>
+				</a>
+				{# MSG: Link which reveals the direct-URL download form. #}
+				<a id="show-advanced" class="button is-small is-dark" style="margin-left: auto;" aria-expanded="false">
+					<span class="icon"><i class="ph ph-link"></i></span>
+					<span>{% trans %}Advanced{% endtrans %}</span>
+				</a>
+			</div>
+		</div>
+
+		<div id="advanced-settings" class="box has-background-dark mt-2" style="display: none">
+			<div class="control">
+				<div class="label">
+					{# MSG: Label for an input which takes a YouTube url directly instead of searching titles. #}
+					{% trans %}Paste a YouTube url:{% endtrans %}
+				</div>
+				<div>
+					{# An example rather than a prefilled value: the stub URL had to be typed
+					   past or cleared before a pasted link would work. #}
+					<input
+						class="input"
+						id="direct-download-url"
+						type="text"
+						placeholder="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+					/>
+					<div class="has-text-right mt-2">
+						{# MSG: Button which downloads a song and puts it straight in the queue. #}
+						<button class="button is-success direct-download" disabled data-queue="1">
+							<span class="icon"><i class="ph ph-plus-circle"></i></span>
+							<span>{% trans %}Add to queue{% endtrans %}</span>
+						</button>
+						{# MSG: Button which downloads a song into the library without queuing it. #}
+						<button class="button direct-download" disabled data-queue="">
+							<span class="icon"><i class="ph ph-download-simple"></i></span>
+							<span>{% trans %}Save for later{% endtrans %}</span>
+						</button>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<div class="field is-hidden" id="container_search_form">
+		<form action="{{ url_for('search.search') }}" method="get">
+			<input id="search_string" type="text" name="search_string" />
+			<input type="text" id="non_karaoke" name="non_karaoke" />
+		</form>
+	</div>
+
+	<div id="searching_loader" class="control is-loading is-hidden">
+		{% set placeholder_search_term %}
+		<span id="search_term"></span>
+		{% endset %} {# MSG: Html text which displays what was searched for, in quotes while the page is loading. #} {%
+		trans search_term=placeholder_search_term -%} Searching YouTube for
+		<small><i>'{{ search_term }}'</i></small>
+		{%- endtrans %}
+	</div>
+	<div class="field" id="container_search_result" {% if not search_results %}style="display: none"{% endif %}>
+		<label class="label">
+			{% set result_term_span %}
+			<span id="result_search_term">{{ search_string or '' }}</span>
+			{% endset %}
+			{# MSG: Html text which displays what was searched for, in quotes. #} {% trans search_term=result_term_span -%}
+			Search results for
+			<small><i>'{{ search_term }}'</i></small>
+			{%- endtrans %}
+		</label>
+		<ul id="search-results" class="search_result_items">
+			{% if search_results %}
+			{% for result in search_results %}
+			{% set local_path = library_matches.get(result.video_id) %}
+			<li data-ytID="{{result.video_id}}" data-ytTitle="{{result.title}}" value="{{result.url}}" data-index="{{loop.index0}}">
+				<div class="img-wrapper" data-url="{{result.url}}">
+					<div class="img-frame">
+						<img src="https://img.youtube.com/vi/{{result.video_id}}/mqdefault.jpg" />
+						{# On the thumbnail rather than after the title: titles wrap, so a tag
+						   trailing the text lands wherever the last line happens to end. #}
+						{% if local_path %}
+						{# MSG: Badge on a YouTube search result marking a song that is already downloaded. #}
+						<span class="library-badge">{% trans %}In library{% endtrans %}</span>
+						{% endif %}
+						{% if result.duration %}<span class="duration-badge">{{ result.duration }}</span>{% endif %}
+					</div>
+				</div>
+				<div class="search_result_items_meta">
+					<div>
+						{{result.title}}
+						{% if result.channel %}<div class="is-size-7 has-text-grey-light">{{ result.channel }}</div>{% endif %}
+						<a href="{{result.url}}" target="_blank" rel="noopener noreferrer" class="is-size-7 has-text-info">YouTube ↗</a>
+					</div>
+					<div class="search_result_items_actions">
+						{% if local_path %}
+						{# Already downloaded, so queue it rather than fetching a second copy. #}
+						<a
+							class="button is-success add-song-link"
+							href="#"
+							data-song="{{url_escape(local_path.encode('utf-8','surrogateescape'))}}"
+						>
+							<span class="icon"><i class="ph ph-plus-circle"></i></span>
+							{# MSG: Button which adds an already-downloaded song to the queue. #}
+							<span>{% trans %}Add to queue{% endtrans %}</span>
+						</a>
+						<button class="button is-dark js-open-add-playlist" type="button" data-ytid="{{ result.video_id }}" data-title="{{ result.title }}" data-song-path="{{ local_path }}">
+							<span class="icon"><i class="ph ph-playlist"></i></span>
+							<span>Playlist</span>
+						</button>
+						{% else %}
+						{# The row states the intent, so there is no global "queue once downloaded" toggle. #}
+						{# The label needs its own span: with a bare text node the icon is the
+						   only element child, and Bulma's icon-only-button rule then applies
+						   negative margins that pull the text over the glyph. #}
+						{# MSG: Button which downloads a song and puts it straight in the queue. #}
+						<button class="button is-success search_result_items_download" data-queue="1">
+							<span class="icon"><i class="ph ph-plus-circle"></i></span>
+							<span>{% trans %}Add to queue{% endtrans %}</span>
+						</button>
+						<button class="button is-dark js-open-add-playlist" type="button" data-ytid="{{ result.video_id }}" data-title="{{ result.title }}">
+							<span class="icon"><i class="ph ph-playlist"></i></span>
+							<span>Playlist</span>
+						</button>
+{# MSG: Button which downloads a song into the library without queuing it. #}
+{# Only offered while the Songs tab is shown: that is where the file would land. #}
+{% if show_local_library is not defined or show_local_library %}
+<button class="button search_result_items_download" data-queue="">
+<span class="icon"><i class="ph ph-download-simple"></i></span>
+<span>{% trans %}Save for later{% endtrans %}</span>
+</button>
+{% endif %}
+						{% endif %}
+					</div>
+				</div>
+			</li>
+			{% endfor %}
+			{% endif %}
+		</ul>
+		<div id="load-more-wrap" class="mt-4">
+			{% if search_results %}
+			<button
+				id="load-more-results"
+				type="button"
+				class="button is-fullwidth is-warning is-outlined"
+				data-query="{{ search_string }}"
+				data-non-karaoke="{{ 'true' if request.args.get('non_karaoke') == 'true' else 'false' }}"
+				data-offset="{{ search_results | length }}"
+			>
+				<span class="icon"><i class="ph ph-plus-circle"></i></span>
+				<span>Carregar mais resultados</span>
+			</button>
+			{% endif %}
+		</div>
+	</div>
+	<div id="modal-js-example" class="modal">
+		<div class="modal-background"></div>
+		<div class="modal-content">
+			<div class="video-container">
+				<video id="modal-video" controls></video>
+				<div id="modal-video-error" class="notification is-danger" style="display: none">
+					{% trans %}Preview unavailable for this video. Use the YouTube link on the result to watch it.{% endtrans %}
+				</div>
+			</div>
+		</div>
+		<button class="modal-close is-large" aria-label="close"></button>
+	</div>
+
+	<div id="add-to-playlist-modal" class="modal">
+		<div class="modal-background js-close-add-playlist"></div>
+		<div class="pl-dialog">
+			<header class="pl-dialog-head">
+				<span class="pl-dialog-icon"><i class="ph ph-playlist"></i></span>
+				<div class="pl-dialog-heading">
+					<p class="pl-dialog-title">Adicionar à playlist</p>
+					<p id="add-to-playlist-song-title" class="pl-dialog-song"></p>
+				</div>
+				<button class="queue-sheet-close js-close-add-playlist" type="button" aria-label="Fechar"><i class="ph ph-x"></i></button>
+			</header>
+
+			<div class="pl-dialog-body">
+				<div id="add-to-playlist-list" class="pl-pick-list"></div>
+
+				<form id="quick-create-playlist-form" class="pl-create">
+					<span class="pl-create-label">Ou criar uma nova playlist agora</span>
+					<input id="quick-new-playlist-name" class="input" type="text" placeholder="Nome da nova playlist..." autocomplete="off" />
+					<button id="quick-create-playlist-btn" type="submit" class="button is-success is-fullwidth">
+						<span class="icon"><i class="ph ph-plus-circle"></i></span><span>Criar e adicionar</span>
+					</button>
+				</form>
+			</div>
+		</div>
+	</div>
+</div>
+{% endblock %}

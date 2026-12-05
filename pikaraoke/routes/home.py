@@ -1,0 +1,37 @@
+"""Home page route."""
+
+import flask_babel
+from flask import render_template
+from flask_smorest import Blueprint
+
+from pikaraoke.lib.auth import public
+from pikaraoke.lib.current_app import get_karaoke_instance, get_site_name, is_admin
+
+_ = flask_babel.gettext
+
+
+home_bp = Blueprint("home", __name__)
+
+
+@home_bp.route("/")
+@public
+def home():
+    """Home page with now playing info and controls."""
+    k = get_karaoke_instance()
+    site_name = get_site_name()
+    raw_np = k.get_now_playing() if hasattr(k, "get_now_playing") else None
+    initial_now_playing = raw_np if isinstance(raw_np, dict) else None
+    return render_template(
+        "home.html",
+        site_title=site_name,
+        # MSG: Title of the home page, which shows the song playing now.
+        title=_("Now Playing"),
+        transpose_value=k.playback_controller.now_playing_transpose,
+        admin=is_admin(),
+        is_transpose_enabled=k.is_transpose_enabled,
+        volume=k.volume,
+        mic_available=k.sound_manager.available,
+        # Invites browsing on the idle screen: "Choose from N songs to sing".
+        song_count=len(k.song_manager.songs),
+        initial_now_playing=initial_now_playing,
+    )

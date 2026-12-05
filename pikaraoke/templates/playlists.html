@@ -1,0 +1,563 @@
+{% extends 'base.html' %}
+
+{% block scripts %}
+<script>
+  var activePlaylistId = null;
+  var activePlaylistYtIds = {};
+  var plSearchOffset = 0;
+  var plSearchQuery = "";
+  var plSearchNonKaraoke = false;
+  var plHasResults = false;
+
+  function syncPlClearButtonVisibility() {
+    var inputEl = document.getElementById("pl-yt-search-input");
+    var hasText = Boolean(inputEl && inputEl.value.length > 0);
+    $("#pl-clear-search").toggle(hasText || plHasResults);
+  }
+
+  function clearPlaylistSearch(focusInput) {
+    plSearchQuery = "";
+    plSearchOffset = 0;
+    plHasResults = false;
+    $("#pl-yt-search-input").val("");
+    $("#pl-yt-search-results").empty();
+    $("#pl-yt-load-more-wrap").empty();
+    $("#pl-yt-search-status").hide().text("");
+    syncPlClearButtonVisibility();
+    if (focusInput) {
+      $("#pl-yt-search-input").trigger("focus");
+    }
+  }
+
+  function renderPlaylistThumb(ytId) {
+    if (ytId) {
+      return (
+        '<div class="queue-thumb-wrap">' +
+          '<img class="queue-thumb-img" src="https://img.youtube.com/vi/' + encodeURIComponent(ytId) + '/mqdefault.jpg" alt="" loading="lazy" />' +
+        '</div>'
+      );
+    }
+    return '<div class="queue-thumb-wrap queue-thumb-fallback"><i class="ph ph-music-notes"></i></div>';
+  }
+
+  function syncPlaylistOpenButtons() {
+    $(".pl-open-btn").each(function () {
+      var $btn = $(this);
+      var id = Number($btn.data("id"));
+      var isOpen = activePlaylistId !== null && Number(activePlaylistId) === id && $("#playlist-detail-box").is(":visible");
+      if (isOpen) {
+        $btn
+          .addClass("is-warning is-outlined")
+          .html('<span class="icon"><i class="ph ph-x"></i></span><span>Fechar</span>');
+      } else {
+        $btn
+          .removeClass("is-warning is-outlined")
+          .html('<span class="icon"><i class="ph ph-list-bullets"></i></span><span>Abrir</span>');
+      }
+    });
+  }
+
+  function closePlaylistDetail() {
+    activePlaylistId = null;
+    $("#playlist-detail-box").hide();
+    syncPlaylistOpenButtons();
+  }
+
+  function loadPlaylists() {
+    $.get(window.pikaraokeConfig.basePath + "/api/party/playlists", function (data) {
+      var list = data.playlists || [];
+      var $el = $("#playlists-list");
+      $el.empty();
+      if (!list.length) {
+        $el.html('<p class="has-text-grey-light">Nenhuma playlist criada ainda. Crie a primeira acima (ex: Churrasco Sertanejo, Rock 90s)!</p>');
+        return;
+      }
+      list.forEach(function (pl) {
+        var isOpen = activePlaylistId !== null && Number(activePlaylistId) === Number(pl.id) && $("#playlist-detail-box").is(":visible");
+        $el.append(
+          '<div class="box has-background-dark mb-3">' +
+            '<div>' +
+              '<a href="#" class="is-size-5 has-text-warning has-text-weight-bold js-toggle-playlist" data-id="' + pl.id + '">' + escapeHtml(pl.name) + '</a>' +
+              '<p class="is-size-7 has-text-grey-light mb-0">' +
+                escapeHtml(pl.description || "Sem descrição") + ' · ' + pl.item_count + ' música(s)' +
+              '</p>' +
+            '</div>' +
+            '<div class="pl-card-actions">' +
+              '<button class="button is-small is-success js-enqueue-playlist" data-id="' + pl.id + '" data-shuffle="0">' +
+                '<span class="icon"><i class="ph ph-play"></i></span><span>Colocar na fila</span>' +
+              '</button>' +
+              '<button class="button is-small is-info js-enqueue-playlist" data-id="' + pl.id + '" data-shuffle="1">' +
+                '<span class="icon"><i class="ph ph-shuffle"></i></span><span>Aleatório</span>' +
+              '</button>' +
+              '<button class="button is-small pl-open-btn js-toggle-playlist' + (isOpen ? ' is-warning is-outlined' : '') + '" data-id="' + pl.id + '">' +
+                (isOpen
+                  ? '<span class="icon"><i class="ph ph-x"></i></span><span>Fechar</span>'
+                  : '<span class="icon"><i class="ph ph-list-bullets"></i></span><span>Abrir</span>') +
+              '</button>' +
+              '{% if admin %}' +
+              '<button class="button is-small is-danger is-outlined pl-delete-btn js-delete-playlist" data-id="' + pl.id + '" aria-label="Apagar playlist">' +
+                '<span class="icon"><i class="ph ph-trash"></i></span>' +
+              '</button>' +
+              '{% endif %}' +
+            '</div>' +
+          '</div>'
+        );
+      });
+    });
+  }
+
+  function syncPlSearchButtons() {
+    $("#pl-yt-search-results .js-pl-add-search-hit").each(function () {
+      var $btn = $(this);
+      var vid = $btn.attr("data-ytid") || "";
+      if (vid && activePlaylistYtIds[vid]) {
+        $btn
+          .removeClass("is-success")
+          .addClass("is-dark")
+          .prop("disabled", true)
+          .html('<span class="icon is-small"><i class="ph ph-check-circle has-text-success"></i></span><span>Na playlist</span>');
+      } else {
+        $btn
+          .removeClass("is-dark")
+          .addClass("is-success")
+          .prop("disabled", false)
+          .html('<span class="icon is-small"><i class="ph ph-plus-circle"></i></span><span>Adicionar</span>');
+      }
+    });
+  }
+
+  function openPlaylist(id, shouldScroll) {
+    activePlaylistId = id;
+    $.get(window.pikaraokeConfig.basePath + "/api/party/playlists/" + id, function (data) {
+      var pl = data.playlist;
+      if (!pl) return;
+      $("#playlist-detail-title").text(pl.name);
+      $("#playlist-detail-desc").text(pl.description || "");
+
+      activePlaylistYtIds = {};
+      var $items = $("#playlist-items-list");
+      $items.empty();
+      if (!pl.items || !pl.items.length) {
+        $items.html('<p class="is-size-7 has-text-grey-light mb-0">Playlist vazia. Pesquise músicas abaixo para ir adicionando!</p>');
+      } else {
+        pl.items.forEach(function (item, idx) {
+          if (item.youtube_id) activePlaylistYtIds[item.youtube_id] = true;
+          $items.append(
+            '<div class="is-flex is-justify-content-space-between is-align-items-center is-gap-2 py-2" style="border-bottom: 1px solid rgba(255,255,255,0.08)">' +
+              '<div class="is-flex is-align-items-center is-gap-2" style="min-width: 0; flex: 1;">' +
+                '<span class="has-text-grey is-size-7" style="min-width: 20px;">' + (idx + 1) + '.</span>' +
+                renderPlaylistThumb(item.youtube_id) +
+                '<span class="is-size-6 has-text-white" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">' + escapeHtml(item.song_title) + '</span>' +
+              '</div>' +
+              '<button type="button" class="button is-small is-danger is-outlined js-remove-item" data-item-id="' + item.id + '" aria-label="Remover">' +
+                '<span class="icon is-small"><i class="ph ph-x"></i></span>' +
+              '</button>' +
+            '</div>'
+          );
+        });
+      }
+
+      syncPlSearchButtons();
+      $("#playlist-detail-box").show();
+      syncPlaylistOpenButtons();
+      if (shouldScroll) {
+        var el = document.getElementById("playlist-detail-box");
+        if (el && el.scrollIntoView) {
+          el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }
+    });
+  }
+
+  function renderPlSearchRow(item) {
+    var vid = item.video_id || "";
+    var title = item.title || "";
+    var meta = [item.channel, item.duration].filter(Boolean).join(" · ");
+    var inPl = Boolean(vid && activePlaylistYtIds[vid]);
+    var btnHtml = inPl
+      ? '<button type="button" class="button is-small is-dark js-pl-add-search-hit" data-ytid="' + escapeHtml(vid) + '" data-title="' + escapeHtml(title) + '" disabled>' +
+          '<span class="icon is-small"><i class="ph ph-check-circle has-text-success"></i></span><span>Na playlist</span>' +
+        '</button>'
+      : '<button type="button" class="button is-small is-success js-pl-add-search-hit" data-ytid="' + escapeHtml(vid) + '" data-title="' + escapeHtml(title) + '">' +
+          '<span class="icon is-small"><i class="ph ph-plus-circle"></i></span><span>Adicionar</span>' +
+        '</button>';
+
+    return (
+      '<div class="pl-search-hit">' +
+        renderPlaylistThumb(vid) +
+        '<div class="pl-search-hit-info">' +
+          '<div class="pl-search-hit-title">' + escapeHtml(title) + '</div>' +
+          (meta ? '<div class="pl-search-hit-sub">' + escapeHtml(meta) + '</div>' : '') +
+        '</div>' +
+        '<div class="pl-search-hit-action">' + btnHtml + '</div>' +
+      '</div>'
+    );
+  }
+
+  function runPlaylistYoutubeSearch(loadMore) {
+    var q = loadMore ? plSearchQuery : ($("#pl-yt-search-input").val() || "").trim();
+    if (!q) return;
+    var nonKaraoke = loadMore ? plSearchNonKaraoke : $("#pl-yt-non-karaoke").is(":checked");
+    var offset = loadMore ? plSearchOffset : 0;
+
+    if (!loadMore) {
+      plSearchQuery = q;
+      plSearchNonKaraoke = nonKaraoke;
+      plSearchOffset = 0;
+      plHasResults = true;
+      $("#pl-yt-search-results").empty();
+      $("#pl-yt-load-more-wrap").empty();
+      syncPlClearButtonVisibility();
+    }
+
+    var $btn = loadMore ? $("#pl-yt-load-more-btn") : $("#pl-yt-search-btn");
+    $btn.addClass("is-loading").prop("disabled", true);
+    $("#pl-yt-search-status").text(loadMore ? "Carregando mais..." : "Buscando no YouTube...").show();
+
+    var seen = $("#pl-yt-search-results .js-pl-add-search-hit").map(function () {
+      return $(this).attr("data-ytid") || "";
+    }).get().filter(Boolean);
+
+    var params = new URLSearchParams({
+      q: q,
+      non_karaoke: nonKaraoke ? "true" : "false",
+      offset: String(offset),
+      count: "10",
+      exclude: seen.join(",")
+    });
+
+    fetch(window.pikaraokeConfig.basePath + "/api/search/more?" + params.toString(), {
+      credentials: "same-origin"
+    })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        return resp.json();
+      })
+      .then(function (data) {
+        var items = (data && data.results) || [];
+        plSearchOffset = (data && data.next_offset) || (offset + items.length);
+        $("#pl-yt-search-status").hide();
+
+        if (!items.length && !loadMore) {
+          $("#pl-yt-search-results").html('<p class="is-size-7 has-text-grey-light">Nenhum resultado encontrado.</p>');
+          $("#pl-yt-load-more-wrap").empty();
+          return;
+        }
+        items.forEach(function (it) {
+          $("#pl-yt-search-results").append(renderPlSearchRow(it));
+        });
+        if (data && data.has_more && items.length > 0) {
+          $("#pl-yt-load-more-wrap").html(
+            '<button id="pl-yt-load-more-btn" type="button" class="button is-small is-fullwidth is-warning is-outlined mt-2">' +
+              '<span class="icon is-small"><i class="ph ph-plus-circle"></i></span><span>Carregar mais resultados</span>' +
+            '</button>'
+          );
+        } else {
+          $("#pl-yt-load-more-wrap").empty();
+        }
+      })
+      .catch(function () {
+        $("#pl-yt-search-status").text("Não foi possível buscar no YouTube agora.").show();
+      })
+      .finally(function () {
+        $btn.removeClass("is-loading").prop("disabled", false);
+      });
+  }
+
+  $(function () {
+    loadPlaylists();
+
+    $("#create-playlist-form").on("submit", function (e) {
+      e.preventDefault();
+      var name = $("#new-playlist-name").val().trim();
+      var desc = $("#new-playlist-desc").val().trim();
+      if (!name) return;
+      $.ajax({
+        url: window.pikaraokeConfig.basePath + "/api/party/playlists",
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ name: name, description: desc, created_by: getUserCookie() || "Anfitrião" })
+      }).done(function (res) {
+        $("#new-playlist-name").val("");
+        $("#new-playlist-desc").val("");
+        showNotification("Playlist criada: " + res.playlist.name, "is-success");
+        loadPlaylists();
+        openPlaylist(res.playlist.id, true);
+      });
+    });
+
+    $(document).off("click.pl").on("click.pl", ".js-toggle-playlist", function (e) {
+      e.preventDefault();
+      var clickedId = Number($(this).data("id"));
+      if (activePlaylistId !== null && Number(activePlaylistId) === clickedId && $("#playlist-detail-box").is(":visible")) {
+        closePlaylistDetail();
+      } else {
+        openPlaylist(clickedId, true);
+      }
+    });
+
+    $(document).on("click.pl", ".js-enqueue-playlist", function () {
+      var id = $(this).data("id");
+      var shuffle = $(this).data("shuffle") == 1;
+      $.ajax({
+        url: window.pikaraokeConfig.basePath + "/api/party/playlists/" + id + "/enqueue",
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ shuffle: shuffle, user: getUserCookie() || "Playlist" })
+      }).done(function (res) {
+        showNotification(
+          "Playlist '" + res.playlist_name + "': " + res.added + " na fila" +
+          (res.queued_downloads ? " + " + res.queued_downloads + " baixando do YouTube!" : "!"),
+          "is-success"
+        );
+      });
+    });
+
+    $(document).on("click.pl", ".js-delete-playlist", function () {
+      var id = $(this).data("id");
+      $.post(window.pikaraokeConfig.basePath + "/api/party/playlists/" + id + "/delete").done(function () {
+        if (activePlaylistId === id) {
+          closePlaylistDetail();
+        }
+        showNotification("Playlist removida", "is-info");
+        loadPlaylists();
+      });
+    });
+
+    // Inline YouTube Search right inside the open playlist
+    $("#pl-yt-search-form").on("submit", function (e) {
+      e.preventDefault();
+      runPlaylistYoutubeSearch(false);
+    });
+
+    $("#pl-yt-search-input").on("input", function () {
+      syncPlClearButtonVisibility();
+    });
+
+    $("#pl-clear-search").on("click", function (e) {
+      e.preventDefault();
+      clearPlaylistSearch(true);
+    });
+
+    $(document).on("click.pl", "#pl-yt-load-more-btn", function () {
+      runPlaylistYoutubeSearch(true);
+    });
+
+    $(document).on("click.pl", ".js-pl-add-search-hit", function () {
+      if (!activePlaylistId) return;
+      var $btn = $(this);
+      if ($btn.hasClass("is-loading") || $btn.prop("disabled")) return;
+      var vid = $btn.attr("data-ytid") || "";
+      var title = $btn.attr("data-title") || "";
+      if (!vid || !title) return;
+
+      $btn.addClass("is-loading").prop("disabled", true);
+      $.ajax({
+        url: window.pikaraokeConfig.basePath + "/api/party/playlists/" + activePlaylistId + "/items",
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ youtube_id: vid, song_title: title })
+      }).done(function () {
+        activePlaylistYtIds[vid] = true;
+        $btn.removeClass("is-loading");
+        syncPlSearchButtons();
+        showNotification("Adicionada à playlist!", "is-success");
+        openPlaylist(activePlaylistId, false);
+        loadPlaylists();
+      }).fail(function () {
+        $btn.removeClass("is-loading").prop("disabled", false);
+        showNotification("Não foi possível adicionar agora.", "is-danger");
+      });
+    });
+
+    // Advanced collapsible disclosure for YouTube Video / Full Playlist URL import
+    $("#pl-toggle-advanced").on("click", function (e) {
+      e.preventDefault();
+      var expanded = $(this).attr("aria-expanded") === "true";
+      $(this).attr("aria-expanded", !expanded);
+      $("#pl-advanced-panel").slideToggle(120);
+    });
+
+    $("#pl-import-yt-btn").on("click", function () {
+      if (!activePlaylistId) return;
+      var rawUrl = ($("#pl-import-yt-url").val() || "").trim();
+      var customTitle = ($("#pl-import-yt-title").val() || "").trim();
+      if (!rawUrl) {
+        showNotification("Cole um link de vídeo ou playlist do YouTube.", "is-warning");
+        return;
+      }
+      var $btn = $(this);
+      $btn.addClass("is-loading").prop("disabled", true);
+      $.ajax({
+        url: window.pikaraokeConfig.basePath + "/api/party/playlists/" + activePlaylistId + "/import_youtube",
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ url: rawUrl, title: customTitle })
+      }).done(function (res) {
+        $("#pl-import-yt-url").val("");
+        $("#pl-import-yt-title").val("");
+        var count = (res && res.added_count) || 0;
+        var skipped = (res && res.skipped_count) || 0;
+        if (count > 0) {
+          var msg = res.is_playlist
+            ? "Importadas " + count + " música(s) da playlist do YouTube!"
+            : "Música importada do YouTube!";
+          if (skipped > 0) msg += " (" + skipped + " já estavam na playlist)";
+          showNotification(msg, "is-success");
+        } else {
+          showNotification("Todas as músicas desse link já estavam na playlist.", "is-info");
+        }
+        openPlaylist(activePlaylistId, false);
+        loadPlaylists();
+      }).fail(function (xhr) {
+        var err = (xhr.responseJSON && xhr.responseJSON.error) || "Não foi possível importar esse link.";
+        showNotification(err, "is-danger", 6000);
+      }).always(function () {
+        $btn.removeClass("is-loading").prop("disabled", false);
+      });
+    });
+
+    // Optional local library picker (only shown when local library is enabled)
+    $("#add-local-song-btn").on("click", function () {
+      if (!activePlaylistId) return;
+      var $opt = $("#local-song-select option:selected");
+      var path = $opt.val();
+      var title = $opt.text();
+      if (!path) return;
+      $.ajax({
+        url: window.pikaraokeConfig.basePath + "/api/party/playlists/" + activePlaylistId + "/items",
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ song_path: path, song_title: title })
+      }).done(function () {
+        showNotification("Música local adicionada à playlist!", "is-success");
+        openPlaylist(activePlaylistId, false);
+        loadPlaylists();
+      });
+    });
+
+    $(document).on("click.pl", ".js-remove-item", function () {
+      if (!activePlaylistId) return;
+      var itemId = $(this).data("item-id");
+      $.post(window.pikaraokeConfig.basePath + "/api/party/playlists/" + activePlaylistId + "/items/" + itemId + "/delete")
+        .done(function () {
+          openPlaylist(activePlaylistId, false);
+          loadPlaylists();
+        });
+    });
+  });
+</script>
+{% endblock %}
+
+{% block content %}
+{% set _pl_show_lib = show_local_library if show_local_library is defined else true %}
+
+<div class="box has-background-dark mb-4">
+  <h2 class="subtitle is-5 has-text-warning mb-3">
+    <span class="icon mr-1"><i class="ph ph-playlist"></i></span> Criar nova playlist
+  </h2>
+  <form id="create-playlist-form">
+    <div class="columns is-mobile is-multiline">
+      <div class="column is-5-tablet is-12-mobile">
+        <input id="new-playlist-name" class="input" type="text" placeholder="Ex: Churrasco Sertanejo, Pagode 90s..." required />
+      </div>
+      <div class="column is-5-tablet is-12-mobile">
+        <input id="new-playlist-desc" class="input" type="text" placeholder="Descrição opcional" />
+      </div>
+      <div class="column is-2-tablet is-12-mobile">
+        <button type="submit" class="button is-primary is-fullwidth">Criar</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<div id="playlists-list" class="mb-5"></div>
+
+<div id="playlist-detail-box" class="box has-background-dark" style="display: none;">
+  <div class="is-flex is-justify-content-space-between is-align-items-center mb-3">
+    <div>
+      <h2 id="playlist-detail-title" class="title is-4 has-text-warning mb-1"></h2>
+      <p id="playlist-detail-desc" class="is-size-7 has-text-grey-light mb-0"></p>
+    </div>
+    <button class="delete" type="button" onclick="closePlaylistDetail()"></button>
+  </div>
+
+  <div id="playlist-items-list" class="mb-4"></div>
+
+  <hr />
+
+  <!-- Normal mode: Inline YouTube Search (exact same visual style as the Search tab) -->
+  <div class="mb-4">
+    <label class="label is-small has-text-grey-light mb-2">
+      Adicionar músicas do YouTube nesta playlist
+    </label>
+    <form id="pl-yt-search-form" class="mb-0">
+      <div class="field has-addons mb-0">
+        <div class="control has-icons-left is-expanded">
+          <input id="pl-yt-search-input" class="input" type="text" autocomplete="off" placeholder="Buscar música ou artista..." />
+          <span class="icon is-small is-left"><i class="ph ph-magnifying-glass"></i></span>
+        </div>
+        <div class="control">
+          <button id="pl-yt-search-btn" class="button is-warning" type="submit">Buscar</button>
+        </div>
+      </div>
+      <div class="mt-4 mb-4">
+        <div class="mb-3">
+          <label class="checkbox is-flex is-align-items-center is-gap-2 is-size-6">
+            <input type="checkbox" class="switch" id="pl-yt-non-karaoke" />
+            <span>Incluir versões não-karaokê</span>
+          </label>
+        </div>
+        <div class="is-flex is-align-items-center is-justify-content-space-between is-gap-3 pt-1">
+          <a id="pl-clear-search" class="button is-small is-danger is-outlined" style="display: none;">
+            <span class="icon"><i class="ph ph-x-circle"></i></span>
+            <span>Limpar</span>
+          </a>
+          <a id="pl-toggle-advanced" class="button is-small is-dark" style="margin-left: auto;" aria-expanded="false">
+            <span class="icon"><i class="ph ph-link"></i></span>
+            <span>Avançado</span>
+          </a>
+        </div>
+      </div>
+    </form>
+
+    <div id="pl-advanced-panel" class="box has-background-dark mt-2 mb-3" style="display: none; border-color: rgba(255,255,255,0.12) !important;">
+      <div class="control">
+        <div class="label is-small">Cole um link de vídeo ou playlist do YouTube:</div>
+        <input id="pl-import-yt-url" class="input mb-2" type="text" placeholder="https://www.youtube.com/playlist?list=... ou link de vídeo" />
+        <input id="pl-import-yt-title" class="input is-small mb-2" type="text" placeholder="Título personalizado (opcional, só para vídeo único)" />
+        <div class="has-text-right mt-2">
+          <button id="pl-import-yt-btn" class="button is-success" type="button">
+            <span class="icon"><i class="ph ph-plus-circle"></i></span>
+            <span>Importar do YouTube</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <p id="pl-yt-search-status" class="is-size-7 has-text-warning mb-2" style="display: none;"></p>
+    <div id="pl-yt-search-results"></div>
+    <div id="pl-yt-load-more-wrap"></div>
+  </div>
+
+  <!-- Local library picker: hidden when local library is hidden in Streaming mode -->
+  <div id="playlist-local-picker" class="{% if not _pl_show_lib %}is-hidden{% endif %} pt-3" style="border-top: 1px solid rgba(255,255,255,0.08);">
+    <label class="label is-small">Adicionar música da biblioteca local</label>
+    <div class="field has-addons">
+      <div class="control is-expanded">
+        <div class="select is-fullwidth">
+          <select id="local-song-select">
+            <option value="">Escolha uma música local...</option>
+            {% for s in local_songs %}
+            <option value="{{ s.path }}">{{ s.title }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="control">
+        <button id="add-local-song-btn" class="button is-success" type="button">Adicionar</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

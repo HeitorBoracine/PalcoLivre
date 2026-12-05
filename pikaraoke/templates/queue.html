@@ -1,0 +1,904 @@
+{% extends 'base.html' %} {% block scripts %}
+<script src="{{ url_for('static', filename='sortable-1.15.7.min.js') }}"></script>
+
+<script>
+  // Pass admin status from server to JavaScript
+  var isAdmin = JSON.parse('{{ admin | tojson }}');
+
+  // Escape strings for safe use in HTML attributes
+  function escape(str) {
+    return encodeURIComponent(str);
+  }
+
+  // Ensure global socket exists
+  if (typeof window.socket === 'undefined') {
+    window.socket = io({ path: window.pikaraokeConfig.socketioPath });
+  }
+
+  // Server-embedded initial queue & nowPlaying so Fila renders on Frame 1 (0ms empty table flash!)
+  var initialQueueData = {{ initial_queue | tojson if initial_queue is defined else 'null' }};
+  var initialQueueNowPlaying = {{ initial_now_playing | tojson if initial_now_playing is mapping else 'null' }};
+
+  // Initialize queue state if needed
+  if (typeof window.queuePageState === 'undefined') {
+    window.queuePageState = {
+      queue: [],
+      previousQueue: null,
+      nowPlaying: null,
+      previousNowPlaying: null
+    };
+  }
+
+  window.queuePage_syncActionsCard = function() {
+    var $card = $("#queue-actions-card");
+    if (!$card.length) return;
+    var showLocalLib = (window.pikaraokeConfig && typeof window.pikaraokeConfig.showLocalLibrary === "boolean")
+      ? window.pikaraokeConfig.showLocalLibrary
+      : {{ (show_local_library if show_local_library is defined else true) | tojson }};
+    var q = (window.queuePageState && window.queuePageState.queue) || [];
+    var np = window.queuePageState && window.queuePageState.nowPlaying;
+    var hasAnySongs = q.length > 0 || Boolean(np && (np.now_playing || np.loading_song));
+
+    $("#queue-random-row").toggle(showLocalLib);
+    $("#queue-clear-wrap").toggle(hasAnySongs);
+    $card.toggleClass("is-clear-only", !showLocalLib && hasAnySongs);
+    $card.toggle(showLocalLib || hasAnySongs);
+  };
+
+  window.queuePage_renderFromState = function(newQueue, newNowPlaying) {
+    window.queuePage_syncAutoplayToggle(newNowPlaying);
+    window.queuePageState.queue = newQueue || [];
+    window.queuePageState.nowPlaying = newNowPlaying || null;
+
+    var table = document.getElementById('auto-refresh');
+    if (table && table.sortableInstance) {
+        table.sortableInstance.destroy();
+        table.sortableInstance = null;
+    }
+
+    $("#auto-refresh").html(window.queuePage_generateHTML());
+    window.queuePageState.previousQueue = window.queuePageState.queue;
+    window.queuePageState.previousNowPlaying = window.queuePageState.nowPlaying;
+    window.queuePage_syncActionsCard();
+    window.initSortable();
+  };
+
+  // Define global queue functions
+  window.queuePage_getQueue = function() {
+    if ($('#auto-refresh').length === 0) {
+      return;
+    }
+
+    // Fetch both queue and now_playing data
+    $.when(
+      $.get('{{ url_for("queue_api.get_queue") }}'),
+      $.get('{{ url_for("now_playing.now_playing") }}')
+    ).done(function(queueResp, nowPlayingResp) {
+      var newQueue = queueResp[0];
+      var newNowPlaying = nowPlayingResp[0] || null;
+
+      window.queuePage_syncAutoplayToggle(newNowPlaying);
+
+      var queueChanged = !isEqual(newQueue, window.queuePageState.previousQueue);
+      var npChanged = !isEqual(newNowPlaying, window.queuePageState.previousNowPlaying);
+
+      if (queueChanged || npChanged) {
+        window.queuePageState.queue = newQueue;
+        window.queuePageState.nowPlaying = newNowPlaying;
+
+        // Destroy existing Sortable before replacing HTML to avoid errors
+        var table = document.getElementById('auto-refresh');
+        if (table && table.sortableInstance) {
+            table.sortableInstance.destroy();
+            table.sortableInstance = null;
+        }
+
+        $("#auto-refresh").html(window.queuePage_generateHTML());
+        window.queuePageState.previousQueue = newQueue;
+        window.queuePageState.previousNowPlaying = newNowPlaying;
+        window.queuePage_syncActionsCard();
+
+        // Initialize Drag and Drop after HTML is rendered
+        window.initSortable();
+
+        // Highlight moved row if tracked
+        if (window.highlightAfterRefresh) {
+          var fileToHighlight = window.highlightAfterRefresh;
+          window.highlightAfterRefresh = null;
+          $('a.queue-song-options-btn').each(function() {
+            if (decodeURIComponent($(this).data('file')) === fileToHighlight) {
+              $(this).closest('tr').addClass('row-moved');
+            }
+          });
+        }
+      }
+    });
+  };
+
+  // Keep the Autoplay toggle in step with the live preference. The head song's
+  // "Play now" option lives in its row menu, shown from the same state.
+  window.queuePage_syncAutoplayToggle = function(np) {
+    if (!isAdmin) return;
+    $('#queue-autoplay').prop('checked', !np || np.autoplay !== false);
+  };
+
+  window.initSortable = function() {
+    var table = document.getElementById('auto-refresh');
+    var tbody = table ? table.querySelector('tbody') : null;
+
+    // Only init if admin (drag handles exist)
+    if ($(".drag-handle").length > 0 && tbody) {
+       table.sortableInstance = Sortable.create(tbody, {
+          handle: '.drag-handle',
+          animation: 150,
+          filter: '.disabled-sort',
+          chosenClass: 'drag-chosen',
+          // Touch device settings for better iOS compatibility
+          delay: 100,
+          delayOnTouchOnly: true,
+          touchStartThreshold: 5,
+          onMove: function (evt) {
+             // Prevent moving an item to the now-playing position
+             return evt.related.className.indexOf('disabled-sort') === -1;
+          },
+          onEnd: function (evt) {
+             if (evt.oldIndex === evt.newIndex) return;
+
+             // Calculate offset: if now-playing or loading row exists, DOM indices are offset by 1
+             var np = window.queuePageState.nowPlaying;
+             var offset = (np && (np.now_playing || np.loading_song)) ? 1 : 0;
+
+             // Convert DOM indices to queue array indices
+             var oldQueueIndex = evt.oldIndex - offset;
+             var newQueueIndex = evt.newIndex - offset;
+
+             // Track file for highlight after refresh
+             var movedFile = $(evt.item).find('.queue-song-options-btn').data('file');
+             if (movedFile) {
+                 window.highlightAfterRefresh = decodeURIComponent(movedFile);
+             }
+
+             // Immediately update row numbers to reflect new positions
+             $('#auto-refresh tbody tr:not(.disabled-sort)').each(function(i) {
+                 $(this).find('td:first').text(i + 1);
+             });
+
+             // Send queue indices to backend
+             $.post("{{ url_for('queue_api.reorder') }}", {
+                 old_index: oldQueueIndex,
+                 new_index: newQueueIndex
+             }).done(function() {
+                 // Force refresh to update data attributes
+                 window.queuePageState.previousQueue = null;
+                 window.queuePage_getQueue();
+             });
+          }
+      });
+    }
+  };
+
+  function renderQueueThumb(youtubeId) {
+    if (youtubeId) {
+      return '<img class="queue-thumb" src="https://img.youtube.com/vi/' + encodeURIComponent(youtubeId) + '/mqdefault.jpg" alt="" loading="lazy" />';
+    }
+    return '<span class="queue-thumb-placeholder" aria-hidden="true"><i class="ph ph-music-note"></i></span>';
+  }
+
+  // Generate now-playing row HTML
+  function generateNowPlayingRow(np) {
+    var iconSrc = window.isNowPlaying(np)
+      ? '{{ url_for("static", filename="images/now-playing.gif") }}'
+      : '{{ url_for("static", filename="images/now-playing.png") }}';
+
+    var html = '<tr class="disabled-sort has-background-dark queue-now-row">';
+    html += '<td class="has-text-centered">';
+    html += '<img class="now-playing-eq" src="' + iconSrc + '" alt="Now Playing">';
+    html += '</td>';
+
+    // Locked row: the song text takes the drag handle's column.
+    html += '<td' + (isAdmin ? ' colspan="2"' : '') + '>';
+    html += '<div class="queue-song-cell">';
+    html += renderQueueThumb(np.now_playing_youtube_id);
+    html += '<div class="queue-song-info">';
+    html += '<div class="queue-song-title has-text-white">' + escapeHtml(np.now_playing) + '</div>';
+    html += '<div class="queue-song-singer"><i class="ph ph-microphone-stage"></i> ' + escapeHtml(np.now_playing_user) + '</div>';
+    html += '</div></div></td>';
+
+    if (isAdmin) {
+      html += '<td class="has-text-right">';
+      html += '<a class="has-text-grey-light row-options-btn now-playing-options-btn" title="{{ _("Options") | forceescape }}">';
+      html += '<span class="icon"><i class="ph ph-dots-three-vertical"></i></span></a>';
+      html += '</td>';
+    }
+    html += '</tr>';
+    return html;
+  }
+
+  // Generate loading row HTML (instant feedback while yt-dlp/FFmpeg buffers 1080p stream)
+  function generateLoadingRow(loading) {
+    var html = '<tr class="disabled-sort has-background-dark queue-now-row">';
+    html += '<td class="has-text-centered">';
+    html += '<span class="icon has-text-warning"><i class="ph ph-spinner queue-spin"></i></span>';
+    html += '</td>';
+
+    html += '<td' + (isAdmin ? ' colspan="2"' : '') + '>';
+    html += '<div class="queue-song-cell">';
+    html += renderQueueThumb(loading.youtube_id);
+    html += '<div class="queue-song-info">';
+    html += '<div class="queue-song-title has-text-warning">' + escapeHtml(loading.title) + '</div>';
+    html += '<div class="queue-song-singer"><i class="ph ph-microphone-stage"></i> ' + escapeHtml(loading.user) + ' &bull; <span class="has-text-warning">Carregando...</span></div>';
+    html += '</div></div></td>';
+
+    if (isAdmin) {
+      html += '<td></td>';
+    }
+    html += '</tr>';
+    return html;
+  }
+
+
+  // yt-dlp's status is the machine state; these are what a person reads. Only the
+  // phases that report a number carry one: the merge holds a full bar with no
+  // percentage of its own, and printing "100%" beside it read as a hang.
+  var DOWNLOAD_PHASES = {
+      // {# MSG: Download phase shown while yt-dlp resolves the video, before any bytes arrive. #}
+      'starting': { label: {{ _('Preparing') | tojson }} },
+      // {# MSG: Download phase shown while a failed download waits to start again. The attempt tag says it is a retry. #}
+      'retrying': { label: {{ _('Preparing') | tojson }} },
+      // {# MSG: Download phase shown while the video stream is transferring. #}
+      'downloading': { label: {{ _('Downloading video') | tojson }}, percent: true, rate: true },
+      // {# MSG: Download phase shown while the separate audio stream is transferring. #}
+      'downloading audio': { label: {{ _('Downloading audio') | tojson }}, percent: true, rate: true },
+      // {# MSG: Download phase shown while ffmpeg combines the downloaded video and audio. #}
+      'merging': { label: {{ _('Merging') | tojson }} },
+      // {# MSG: Download phase shown once the download has finished. #}
+      'complete': { label: {{ _('Complete') | tojson }}, percent: true }
+  };
+  // {# MSG: Tag on the active download showing which attempt is running, e.g. "Retrying 2/5". #}
+  var RETRYING_LABEL = {{ _('Retrying') | tojson }};
+
+  // Download progress polling. The bar draws a reported percentage and nothing else;
+  // the phases yt-dlp cannot number animate in place instead of advancing.
+  window.queuePage_renderActiveDownload = function(status) {
+      var host = document.getElementById('downloads-active');
+      var d = status.active;
+      if (!d) {
+          host.innerHTML = '';
+          host.removeAttribute('data-url');
+          return;
+      }
+
+      if (host.getAttribute('data-url') !== d.url) {
+          host.setAttribute('data-url', d.url);
+          host.innerHTML = `
+              <div class="box mb-4 has-background-dark">
+                  <h4 class="mb-2 dl-title"></h4>
+                  <div class="dl-bar"><div class="dl-bar-fill"></div></div>
+                  <div class="dl-meta is-size-7">
+                      <span class="is-flex is-align-items-center is-gap-1 mr-auto">
+                          <span class="dl-phase"></span>
+                          <span class="tag is-info is-light dl-attempt is-hidden"></span>
+                      </span>
+                      <span class="dl-percent"></span>
+                      <span class="dl-meta-rate">
+                          <span class="dl-speed"></span>
+                          <span>{{ _('ETA') | forceescape }}&nbsp;<span class="dl-eta"></span></span>
+                      </span>
+                  </div>
+              </div>`;
+          host.querySelector('.dl-title').textContent = d.title;
+          // Flush the 0% start, or the first width lands with nothing to transition from.
+          void host.querySelector('.dl-bar-fill').offsetWidth;
+      }
+
+      // An unknown status still shows everything rather than blanking the readout.
+      var phase = DOWNLOAD_PHASES[d.status] || { label: d.status, percent: true, rate: true };
+
+      // The byte count survives a silence; the rate does not. A stalled download keeps
+      // its fill and its percentage and gives up the speed and the ETA.
+      var waiting = d.stalled || d.status === 'merging';
+
+      var fill = host.querySelector('.dl-bar-fill');
+      fill.style.width = d.progress + '%';
+      fill.classList.toggle('is-waiting', waiting);
+      host.querySelector('.dl-bar').classList
+          .toggle('is-waiting', d.status === 'starting' || d.status === 'retrying');
+
+      host.querySelector('.dl-phase').textContent = phase.label;
+
+      var attempt = host.querySelector('.dl-attempt');
+      attempt.classList.toggle('is-hidden', !d.attempts);
+      attempt.textContent = `${RETRYING_LABEL} ${d.attempts + 1}/${status.max_attempts}`;
+
+      var percent = host.querySelector('.dl-percent');
+      percent.classList.toggle('is-hidden', !phase.percent);
+      percent.textContent = Math.round(d.progress) + '%';
+
+      host.querySelector('.dl-meta-rate').classList.toggle('is-hidden', !phase.rate || waiting);
+      host.querySelector('.dl-speed').textContent = d.speed;
+      host.querySelector('.dl-eta').textContent = d.eta;
+  };
+
+  window.queuePage_getDownloads = function() {
+      // Clean up existing timer if any
+      if (window.downloadPollTimer) {
+          clearTimeout(window.downloadPollTimer);
+      }
+
+      // Stop if we left the page
+      if ($('#downloads-section').length === 0) {
+          return;
+      }
+
+      $.get('{{ url_for("queue_api.get_current_downloads") }}', function(status) {
+          var html = "";
+
+          if (status.pending && status.pending.length > 0) {
+              html += `<div class="content"><h5 class="mb-2">{{ _('Pending downloads') | forceescape }}</h5>`;
+              status.pending.forEach(function(d) {
+                  // A re-queued download has to be distinguishable from a fresh one
+                  var tag = d.attempts > 0
+                      ? `<span class="tag is-info is-light ml-auto">{{ _('Retrying') | forceescape }}&nbsp;${d.attempts + 1}/${status.max_attempts}</span>`
+                      : `<span class="tag is-light ml-auto">{{ _('Queued') | forceescape }}</span>`;
+                  html += `
+                      <div class="box mb-2 p-3 has-background-dark is-flex is-align-items-center">
+                          <span class="has-text-grey-light">${escapeHtml(d.display_title || d.video_url)}</span>
+                          ${tag}
+                      </div>
+                  `;
+              });
+              html += `</div>`;
+          }
+
+          if (status.errors && status.errors.length > 0) {
+              html += `<div class="content"><h5 class="mb-2 has-text-danger">{{ _('Download Errors') | forceescape }}</h5>`;
+              status.errors.forEach(function(d) {
+                  var titleOrUrl = escapeHtml(d.title || d.url);
+                  var errorText = escapeHtml(d.error);
+                  var errorId = escapeHtml(d.id);
+                  html += `
+                      <div class="box mb-2 p-3 is-flex is-align-items-center" style="border-left: 4px solid var(--bulma-danger);">
+                          <span class="icon has-text-danger mr-2"><i class="ph ph-x"></i></span>
+                          <div class="is-flex-grow-1" style="min-width: 0;">
+                              <p class="has-text-grey-light mb-0" title="${titleOrUrl}">${titleOrUrl}</p>
+                              <p class="help is-danger mb-0" title="${errorText}">${errorText}</p>
+                          </div>
+                          <span class="tag is-danger is-light ml-2">{{ _('Failed') | forceescape }}</span>
+                          <button class="button is-small is-info ml-2" onclick="retryDownloadError('${errorId}')">{{ _('Retry') | forceescape }}</button>
+                          <button class="delete ml-2" onclick="dismissDownloadError('${errorId}')" title="{{ _('Dismiss') | forceescape }}"></button>
+                      </div>
+                  `;
+              });
+              html += `</div>`;
+          }
+
+          // Show the section first: a card built inside display:none has no layout,
+          // so its fill would land at full width with nothing to transition from.
+          if (status.active || html) {
+              $("#downloads-section").fadeIn();
+          } else {
+              $("#downloads-section").fadeOut();
+          }
+          window.queuePage_renderActiveDownload(status);
+          $("#downloads-rest").html(html);
+
+          // Continue polling only if there are active items or pending downloads
+          // Error items don't need constant polling
+          var shouldPoll = status.active || (status.pending && status.pending.length > 0);
+
+          if (shouldPoll && $('#downloads-section').length > 0) {
+              window.downloadPollTimer = setTimeout(window.queuePage_getDownloads, 500);
+          }
+      });
+  };
+
+  window.retryDownloadError = function(errorId) {
+      $.post('{{ url_for("queue_api.retry_download_error", error_id="ERROR_ID") }}'.replace("ERROR_ID", errorId), function() {
+          // Polling is stopped while only errors are on screen, so restart it here
+          window.queuePage_getDownloads();
+      });
+  };
+
+  window.dismissDownloadError = function(errorId) {
+      $.ajax({
+          url: '{{ url_for("queue_api.delete_download_error", error_id="ERROR_ID") }}'.replace("ERROR_ID", errorId),
+          type: 'DELETE',
+          success: function(result) {
+              // Refresh immediately since polling might be stopped
+              window.queuePage_getDownloads();
+          }
+      });
+  };
+
+   // Socket listeners for download activity
+  window.onPageSocket("download_started", function() {
+      // Start polling if not already running
+      if (!window.downloadPollTimer) {
+          window.queuePage_getDownloads();
+      }
+  });
+
+  window.onPageSocket("download_stopped", function() {
+       // Do one final fetch to show completion/errors then stop
+       // The getDownloads function handles stopping if nothing is active
+       if (window.downloadPollTimer) {
+           clearTimeout(window.downloadPollTimer);
+           window.downloadPollTimer = null;
+       }
+       window.queuePage_getDownloads();
+  });
+
+
+  // Generate queue row HTML
+  function generateQueueRow(e, index) {
+    var html = '<tr data-index="' + index + '">';
+    html += '<td class="has-text-centered">' + (index + 1) + '</td>';
+
+    if (isAdmin) {
+      html += '<td class="drag-handle has-text-centered" style="cursor: grab; touch-action: none;" title="{{ _("Drag to reorder") | forceescape }}">';
+      html += '<span class="icon"><i class="ph ph-dots-six-vertical has-text-grey-light"></i></span>';
+      html += '</td>';
+    }
+
+    html += '<td>';
+    html += '<div class="queue-song-cell">';
+    html += renderQueueThumb(e.youtube_id);
+    html += '<div class="queue-song-info">';
+    html += '<div class="queue-song-title">' + escapeHtml(e.title) + '</div>';
+    html += '<div class="queue-song-singer"><i class="ph ph-user"></i> ' + escapeHtml(e.user) + '</div>';
+    html += '</div></div></td>';
+
+    if (isAdmin) {
+      html += '<td class="has-text-right">';
+      html += '<a class="has-text-grey-light row-options-btn queue-song-options-btn" data-index="' + index + '" data-file="' + escape(e.file) + '" data-title="' + escape(e.title) + '" data-user="' + escape(e.user || '') + '" data-ytid="' + escape(e.youtube_id || '') + '" title="{{ _("Options") | forceescape }}">';
+      html += '<span class="icon"><i class="ph ph-dots-three-vertical"></i></span></a>';
+      html += '</td>';
+    }
+
+    html += '</tr>';
+    return html;
+  }
+
+  window.queuePage_generateHTML = function() {
+    var html = '<colgroup><col class="col-number">';
+    if (isAdmin) {
+      html += '<col class="col-drag">';
+    }
+    html += '<col>';
+    if (isAdmin) {
+      html += '<col class="col-options">';
+    }
+    html += '</colgroup><tbody>';
+    var queue = window.queuePageState.queue;
+    var np = window.queuePageState.nowPlaying;
+    var colSpan = isAdmin ? 4 : 2;
+
+    if (np && np.now_playing) {
+      html += generateNowPlayingRow(np);
+    } else if (np && np.loading_song) {
+      html += generateLoadingRow(np.loading_song);
+    }
+
+    if (queue.length > 0) {
+      queue.forEach(function(e, index) {
+        html += generateQueueRow(e, index);
+      });
+    } else if (!np || (!np.now_playing && !np.loading_song)) {
+      // Only show empty message if nothing is playing/loading AND queue is empty
+      html += '<tr><td colspan="' + colSpan + '"><p class="has-text-warning">{{ _("The queue is empty") | forceescape }}</p></td></tr>';
+    }
+
+    html += "</tbody>";
+    return html;
+  };
+
+  // Store current song info for modal actions
+  window.currentSongOptions = {
+      index: -1,
+      file: '',
+      title: ''
+  };
+
+  // Track file to highlight after queue refresh
+  window.highlightAfterRefresh = null;
+
+  // Execute queue edit action via AJAX
+  window.executeQueueAction = function(action) {
+      var file = window.currentSongOptions.file;
+      var url = window.pikaraokeConfig.basePath + "/api/queue/edit?song=" + encodeURIComponent(file) + "&action=" + action;
+
+      // Track moved file for highlight (except delete)
+      if (action !== 'delete') {
+          window.highlightAfterRefresh = file;
+      }
+
+      $.post(url).done(function(result) {
+          if (!result.success) {
+              console.error('Queue action failed:', action);
+          }
+          // Socket event will trigger queue refresh
+      }).fail(function() {
+          console.error('Queue action request failed');
+          window.highlightAfterRefresh = null;
+      });
+
+      window.closeSongOptions();
+  };
+
+  // Start the waiting head song (autoplay off).
+  window.executeManualStart = function() {
+      $.post(window.pikaraokeConfig.basePath + "/api/play");
+      window.closeSongOptions();
+  };
+
+  // Position the popover card so it springs cleanly out of the clicked 3-dots button!
+  function anchorPopoverToTrigger($modal, triggerEl) {
+      var $card = $modal.find('.queue-sheet-card');
+      $modal.addClass('is-active');
+      if (!triggerEl || !triggerEl.getBoundingClientRect) {
+          $card.css({ top: '50%', left: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)' });
+          return;
+      }
+      var rect = triggerEl.getBoundingClientRect();
+      var vw = window.innerWidth;
+      var vh = window.innerHeight;
+      var pad = 12;
+      // Measure rendered height after becoming active
+      var cardH = $card.outerHeight() || 260;
+      var cardW = $card.outerWidth() || 290;
+
+      // Align right edge with the 3-dots trigger, clamped safely inside viewport
+      var rightPos = Math.max(pad, Math.min(vw - cardW - pad, vw - rect.right));
+      // Open right below the 3-dots trigger, or flip upward if near bottom nav bar
+      var spaceBelow = vh - rect.bottom - 76; // 76px bottom tab bar clearance
+      var topPos;
+      var origin;
+      if (spaceBelow >= cardH + 8 || rect.top < cardH + 64) {
+          topPos = Math.min(vh - cardH - 76, rect.bottom + 6);
+          topPos = Math.max(60, topPos);
+          origin = 'top right';
+      } else {
+          topPos = Math.max(60, rect.top - cardH - 6);
+          origin = 'bottom right';
+      }
+
+      $card.css({
+          position: 'fixed',
+          top: Math.round(topPos) + 'px',
+          right: Math.round(rightPos) + 'px',
+          left: 'auto',
+          bottom: 'auto',
+          transform: '',
+          transformOrigin: origin
+      });
+  }
+
+  // Open the anchored popover menu right beside the clicked 3-dots icon
+  window.openSongOptions = function(index, file, title, user, ytid, triggerEl) {
+      // Store song info for AJAX actions
+      window.currentSongOptions = {
+          index: index,
+          file: file,
+          title: title
+      };
+
+      $('#modal-song-title').text(title);
+      $('#modal-song-singer').text(user || '').toggle(Boolean(user));
+      $('#modal-song-thumb').html(renderQueueThumb(ytid || ''));
+
+      var basePath = window.pikaraokeConfig.basePath;
+      var isRemoteStream = file && file.indexOf('ytstream://') === 0;
+      $('#opt-rename')
+          .attr('href', basePath + '/files/edit?song=' + encodeURIComponent(file)
+              + '&referrer=' + encodeURIComponent(basePath + '/queue'))
+          .toggle(!isRemoteStream);
+
+      // Reset all options to visible first
+      $('#opt-play, #opt-up, #opt-top, #opt-down, #opt-bottom').show();
+
+      var isFirst = (index === 0);
+      var queueLen = window.queuePageState.queue.length;
+      var isLast = (index >= queueLen - 1);
+
+      if (isFirst) {
+          $('#opt-up, #opt-top').hide();
+      }
+      if (isLast) {
+          $('#opt-down, #opt-bottom').hide();
+      }
+      // Hide the reorder pill bar altogether if this is the only song in queue
+      $('#opt-reorder-row').toggle(!(isFirst && isLast));
+
+      anchorPopoverToTrigger($('#song-options-modal'), triggerEl);
+  }
+
+  window.closeSongOptions = function() {
+      $('#song-options-modal').removeClass('is-active');
+  }
+
+  // Socket listeners setup (same as before)
+  // Socket listeners - refresh on queue or now_playing changes
+  window.onPageSocket("queue_update", window.queuePage_getQueue);
+  window.onPageSocket("now_playing", window.queuePage_getQueue);
+  window.queuePageState.previousQueue = null;
+  window.queuePageState.previousNowPlaying = null;
+
+  // Open now-playing anchored popover right beside the clicked 3-dots icon
+  window.openNowPlayingOptions = function(triggerEl) {
+      var np = window.queuePageState.nowPlaying;
+      if (!np || !np.now_playing) return;
+
+      $('#np-modal-song-title').text(np.now_playing);
+      $('#np-modal-song-singer').text(np.now_playing_user || '').toggle(Boolean(np.now_playing_user));
+      $('#np-modal-song-thumb').html(renderQueueThumb(np.now_playing_youtube_id || ''));
+
+      // Update play/pause button using Phosphor Regular icons (loaded in base.html)
+      if (np.is_paused) {
+          $('#np-pause-btn').html(
+              '<span class="sheet-icon is-gold"><i class="ph ph-play"></i></span>' +
+              '<span class="sheet-text"><b>Retomar</b></span>'
+          );
+      } else {
+          $('#np-pause-btn').html(
+              '<span class="sheet-icon is-gold"><i class="ph ph-pause"></i></span>' +
+              '<span class="sheet-text"><b>Pausar</b></span>'
+          );
+      }
+
+      anchorPopoverToTrigger($('#now-playing-options-modal'), triggerEl);
+  };
+
+  window.closeNowPlayingOptions = function() {
+      $('#now-playing-options-modal').removeClass('is-active');
+  };
+
+  // Execute playback action and close modal
+  window.executePlaybackAction = function(action) {
+      $.post(window.pikaraokeConfig.basePath + '/api/' + action);
+      window.closeNowPlayingOptions();
+  };
+
+  // Initialize
+  $(function() {
+    // Synchronous Frame-1 render from server-hydrated state (zero blank-table flash!)
+    if (Array.isArray(initialQueueData)) {
+      window.queuePage_renderFromState(initialQueueData, initialQueueNowPlaying);
+    } else {
+      window.queuePage_getQueue();
+    }
+    window.queuePage_getDownloads();
+
+      // Close modals on background click
+      $('.modal-background').click(function() {
+          window.closeSongOptions();
+          window.closeNowPlayingOptions();
+      });
+
+      // Queue song options button (namespaced so SPA visits don't stack handlers)
+      $(document).off('click.queueopts').on('click.queueopts', '.queue-song-options-btn', function(e) {
+          e.preventDefault();
+          var $btn = $(this);
+          var index = parseInt($btn.data('index'), 10);
+          var file = decodeURIComponent($btn.data('file'));
+          var title = decodeURIComponent($btn.data('title'));
+          var user = decodeURIComponent($btn.data('user') || '');
+          var ytid = decodeURIComponent($btn.data('ytid') || '');
+          openSongOptions(index, file, title, user, ytid, this);
+      });
+
+      // Now-playing options button
+      $(document).off('click.npopts').on('click.npopts', '.now-playing-options-btn', function(e) {
+          e.preventDefault();
+          openNowPlayingOptions(this);
+      });
+
+      // Autoplay toggle and manual start
+      $(document).off('change.queueautoplay').on('change.queueautoplay', '#queue-autoplay', function() {
+          $.post("{{ url_for('preferences.change_preferences') }}",
+              { pref: "autoplay", val: this.checked ? "True" : "False" });
+      });
+  });
+
+  // Keep the toggle in step when autoplay is changed from another page.
+  window.onPageSocket("preferences_update", function(data) {
+      if (data && data.key === "autoplay") {
+          window.queuePageState.previousNowPlaying = null;
+          window.queuePage_getQueue();
+      }
+  });
+
+  // Visibility handler (same as before)
+  // ... (Keep existing visibility logic here if needed) ...
+</script>
+
+<style>
+	/* The song column takes the slack. The number column holds two digits and
+	   the now-playing image is two digits wide, so starting a song moves nothing. */
+	#auto-refresh .col-number {
+		width: calc(2ch + 1.5em);
+	}
+	#auto-refresh .col-drag,
+	#auto-refresh .col-options {
+		width: 3em;
+	}
+	#auto-refresh img.now-playing-eq {
+		width: 2ch;
+	}
+	/* Divider between the song on stage and the waiting queue. */
+	#auto-refresh tr.queue-now-row > td {
+		border-bottom: 2px solid rgba(255, 209, 102, 0.35) !important;
+	}
+	.queue-song-cell {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-width: 0;
+	}
+	.queue-thumb,
+	.queue-thumb-placeholder {
+		width: 56px;
+		height: 32px;
+		min-width: 56px;
+		border-radius: 6px;
+		object-fit: cover;
+		flex-shrink: 0;
+		background: rgba(255, 255, 255, 0.06);
+		border: 1px solid rgba(255, 255, 255, 0.1);
+	}
+	.queue-thumb-placeholder {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		color: #94a3b8;
+		font-size: 1rem;
+	}
+	.queue-song-info {
+		min-width: 0;
+		flex: 1;
+	}
+	.queue-song-title {
+		font-weight: 600;
+		font-size: 0.92rem;
+		line-height: 1.25;
+		color: #f1f5f9;
+		overflow-wrap: anywhere;
+	}
+	.queue-song-singer {
+		font-size: 0.76rem;
+		color: #94a3b8;
+		margin-top: 2px;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+	.queue-spin {
+		display: inline-block;
+		animation: spinAround 0.8s linear infinite;
+	}
+</style>
+
+{% endblock %}
+
+{% block heading_action %}
+{% if admin %}
+<label class="checkbox heading-action"><input type="checkbox" class="switch" id="queue-autoplay" {% if autoplay %}checked{% endif %}> {% trans %}Autoplay{% endtrans %}</label>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+
+<table class="table is-striped" id="auto-refresh" style="margin-bottom: 30px">
+</table>
+
+{% if admin %}
+{% set _q_show_lib = show_local_library if show_local_library is defined else true %}
+{% set _q_has_songs = ((initial_queue | length) > 0 if initial_queue is defined else false) or (initial_now_playing is mapping and (initial_now_playing.get('now_playing') or initial_now_playing.get('loading_song'))) %}
+<div id="queue-actions-card" class="queue-actions-card{% if not _q_show_lib and _q_has_songs %} is-clear-only{% endif %}"{% if not _q_show_lib and not _q_has_songs %} style="display: none;"{% endif %}>
+	<div id="queue-random-row" class="queue-random-row"{% if not _q_show_lib %} style="display: none;"{% endif %}>
+		<a class="button is-success is-small add-random" href="#">
+			<span class="icon"><i class="ph ph-plus-circle"></i></span>
+			<span>Adicionar</span>
+		</a>
+		<input id="randomNumberInput" class="input" pattern="\d*" maxlength="2" value="3" min="1" max="99" aria-label="Quantidade de músicas aleatórias" />
+		<span class="is-size-7 has-text-grey-light" style="white-space: nowrap;">aleatórias</span>
+	</div>
+	<div id="queue-clear-wrap"{% if not _q_has_songs %} style="display: none;"{% endif %}>
+		<a class="button is-danger is-outlined is-small is-fullwidth confirm-clear" href="{{ request.script_root }}/api/queue/edit?action=clear">
+			<span class="icon mr-1"><i class="ph ph-trash"></i></span>
+			<span>{% trans %}Clear all{% endtrans %}</span>
+		</a>
+	</div>
+</div>
+
+<div class="modal queue-sheet-modal" id="song-options-modal">
+  <div class="modal-background"></div>
+  <div class="queue-sheet-card">
+    <header class="queue-sheet-head">
+      <div id="modal-song-thumb" class="queue-sheet-thumb-wrap"></div>
+      <div class="queue-sheet-head-text">
+        <p class="queue-sheet-title" id="modal-song-title">Opções da música</p>
+        <p class="queue-sheet-sub" id="modal-song-singer"></p>
+      </div>
+      <button class="queue-sheet-close" type="button" aria-label="Fechar" onclick="closeSongOptions()">
+        <i class="ph ph-x"></i>
+      </button>
+    </header>
+    <div class="queue-sheet-body">
+        <a id="opt-play" class="queue-sheet-item" href="#" onclick="executeQueueAction('play_now'); return false;">
+            <span class="sheet-icon is-green"><i class="ph ph-play"></i></span>
+            <span class="sheet-text">
+                <b>Tocar agora</b>
+                <small>Substitui a música atual</small>
+            </span>
+        </a>
+        <a id="opt-top" class="queue-sheet-item" href="#" onclick="executeQueueAction('top'); return false;">
+            <span class="sheet-icon is-blue"><i class="ph ph-caret-double-up"></i></span>
+            <span class="sheet-text">
+                <b>Tocar a seguir</b>
+                <small>Mover para 1º da fila</small>
+            </span>
+        </a>
+        <div id="opt-reorder-row" class="queue-sheet-reorder-row">
+            <a id="opt-up" class="queue-sheet-pill" href="#" onclick="executeQueueAction('up'); return false;">
+                <i class="ph ph-arrow-up"></i>
+                <span>Subir</span>
+            </a>
+            <a id="opt-down" class="queue-sheet-pill" href="#" onclick="executeQueueAction('down'); return false;">
+                <i class="ph ph-arrow-down"></i>
+                <span>Descer</span>
+            </a>
+            <a id="opt-bottom" class="queue-sheet-pill" href="#" onclick="executeQueueAction('bottom'); return false;">
+                <i class="ph ph-caret-double-down"></i>
+                <span>Fim</span>
+            </a>
+        </div>
+        <a id="opt-rename" class="queue-sheet-item edit-button" href="#">
+            <span class="sheet-icon is-muted"><i class="ph ph-pencil-simple"></i></span>
+            <span class="sheet-text"><b>{% trans %}Rename{% endtrans %}</b></span>
+        </a>
+        <a id="opt-delete" class="queue-sheet-item is-danger" href="#" onclick="executeQueueAction('delete'); return false;">
+            <span class="sheet-icon is-red"><i class="ph ph-trash"></i></span>
+            <span class="sheet-text"><b>{% trans %}Remove from Queue{% endtrans %}</b></span>
+        </a>
+    </div>
+  </div>
+</div>
+
+<div class="modal queue-sheet-modal" id="now-playing-options-modal">
+  <div class="modal-background"></div>
+  <div class="queue-sheet-card">
+    <header class="queue-sheet-head">
+      <div id="np-modal-song-thumb" class="queue-sheet-thumb-wrap"></div>
+      <div class="queue-sheet-head-text">
+        <p class="queue-sheet-title" id="np-modal-song-title">Tocando agora</p>
+        <p class="queue-sheet-sub" id="np-modal-song-singer"></p>
+      </div>
+      <button class="queue-sheet-close" type="button" aria-label="Fechar" onclick="closeNowPlayingOptions()">
+        <i class="ph ph-x"></i>
+      </button>
+    </header>
+    <div class="queue-sheet-body">
+        <a class="queue-sheet-item" href="#" onclick="executePlaybackAction('restart'); return false;">
+            <span class="sheet-icon is-blue"><i class="ph ph-skip-back"></i></span>
+            <span class="sheet-text"><b>{% trans %}Restart{% endtrans %}</b></span>
+        </a>
+        <a id="np-pause-btn" class="queue-sheet-item" href="#" onclick="executePlaybackAction('pause'); return false;">
+            <span class="sheet-icon is-gold"><i class="ph ph-pause"></i></span>
+            <span class="sheet-text"><b>{% trans %}Pause{% endtrans %}</b></span>
+        </a>
+        <a class="queue-sheet-item is-danger" href="#" onclick="executePlaybackAction('skip'); return false;">
+            <span class="sheet-icon is-red"><i class="ph ph-skip-forward"></i></span>
+            <span class="sheet-text"><b>{% trans %}Skip{% endtrans %}</b></span>
+        </a>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div id="downloads-section" style="display:none; margin-top: 30px; border-top: 1px solid var(--bulma-border); padding-top: 20px;">
+    <h3>{{ _('Download queue') }}</h3>
+    <div id="downloads-active"></div>
+    <div id="downloads-rest"></div>
+</div>
+
+{% endblock %}

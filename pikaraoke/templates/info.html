@@ -1,0 +1,320 @@
+{% extends 'base.html' %} {% block scripts %}
+	<script>
+		$(function () {
+			// Copied as markdown bullets, since this is pasted into a bug report where
+			// plain lines collapse into one paragraph. Read back off the rendered list
+			// so the copy cannot drift from what the page shows.
+			$("#copy-system-info").click(function() {
+				var $btn = $(this);
+				// execCommand, not navigator.clipboard: PiKaraoke serves plain HTTP on a
+				// LAN, so every device but the host fails the secure-context test.
+				var scratch = $("<textarea readonly>")
+					.val($("#system-info-list li").map(function() {
+						return "- " + $(this).text().replace(/\s+/g, " ").trim();
+					}).get().join("\n"))
+					.css({position: "fixed", opacity: 0})
+					.appendTo("body");
+				scratch[0].select();
+				var copied = document.execCommand("copy");
+				scratch.remove();
+				if (!copied) return;
+				var original = $btn.text();
+				// {# MSG: Shown on the copy button for a moment after the system info is copied. #}
+				$btn.text({{ _('Copied') | tojson }});
+				setTimeout(function() { $btn.text(original); }, 2000);
+			});
+
+		// ---- Updates (host only) ----
+		(function () {
+			var base = (window.pikaraokeConfig && window.pikaraokeConfig.basePath) || "";
+			var $msg = $("#upd-msg"), $check = $("#upd-check"), $apply = $("#upd-apply"), $restart = $("#upd-restart");
+			var poll = null;
+			if (!$check.length) return;
+			if (window.__updPoll) clearInterval(window.__updPoll);
+
+			function say(text, cls) { $msg.attr("class", "info-line upd-msg " + (cls || "")).text(text); }
+			function busy(on) { $check.prop("disabled", on); $apply.prop("disabled", on); }
+
+			function renderCheck(r) {
+				$apply.hide(); $("#upd-notes").hide();
+				$("#upd-latest").text(r.latest_version ? "· última publicada: " + r.latest_version : "");
+				if (r.status === "update_available") {
+					say(r.message, "is-warn");
+					if (r.notes) $("#upd-notes").text(r.notes).show();
+					if (r.can_install) $apply.show();
+					else say(r.message + " Esta instalação não se atualiza sozinha: baixe a versão em " + r.release_url, "is-warn");
+				} else if (r.status === "up_to_date" || r.status === "ahead") {
+					say(r.message, "is-ok");
+				} else {
+					say(r.message || "Não foi possível verificar.", r.status === "error" ? "is-err" : "");
+				}
+			}
+
+			function check(force) {
+				busy(true); say("Verificando…");
+				$.getJSON(base + "/api/update/check" + (force ? "?force=1" : ""))
+					.done(renderCheck)
+					.fail(function () { say("Não foi possível verificar agora.", "is-err"); })
+					.always(function () { busy(false); });
+			}
+
+			function watch() {
+				$("#upd-progress").show();
+				window.__updPoll = poll = setInterval(function () {
+					$.getJSON(base + "/api/update/status").done(function (st) {
+						$("#upd-bar").css("width", (st.progress || 0) + "%");
+						if (st.phase === "done") {
+							clearInterval(poll);
+							busy(false); $apply.hide(); $restart.show();
+							say(st.message, "is-ok");
+						} else if (st.phase === "error") {
+							clearInterval(poll); busy(false);
+							say(st.message, "is-err");
+						} else {
+							say(st.message);
+						}
+					});
+				}, 800);
+			}
+
+			$check.off("click.upd").on("click.upd", function () { check(true); });
+
+			$apply.off("click.upd").on("click.upd", function () {
+				busy(true);
+				$.ajax({ url: base + "/api/update/apply", type: "POST" })
+					.done(function () { watch(); })
+					.fail(function (x) {
+						busy(false);
+						say((x.responseJSON && x.responseJSON.message) || "Não foi possível iniciar a atualização.", "is-err");
+					});
+			});
+
+			$restart.off("click.upd").on("click.upd", function () {
+				$restart.prop("disabled", true);
+				say("Reiniciando… esta página volta sozinha em instantes.");
+				$.ajax({ url: base + "/api/update/restart", type: "POST" });
+				// Wait for the server to go away, then to come back, and reload.
+				var wentDown = false, tries = 0;
+				var t = setInterval(function () {
+					tries++;
+					fetch(base + "/api/update/status", { cache: "no-store" })
+						.then(function (r) { if (r.ok && wentDown) { clearInterval(t); location.reload(); } })
+						.catch(function () { wentDown = true; });
+					if (tries > 90) { clearInterval(t); say("O reinício está demorando. Abra o Palco Livre de novo pelo atalho.", "is-warn"); }
+				}, 2000);
+			});
+
+			check(false);
+		})();
+		});
+	</script>
+{% endblock %}
+
+{% block content %}
+
+	<div class="info-card info-join">
+		<div class="info-qr">
+			<img id="qr-img" src="{{ url_for('images.qrcode') }}" alt="{{ url }}" style="image-rendering: pixelated" />
+		</div>
+		<div class="info-join-text">
+			{# MSG: Explains the QR code and web address beside it, which let another person open Pikaraoke on their own phone. #}
+			<p class="info-join-help">{% trans %}Scan the code or open this address to join in.{% endtrans %}</p>
+			<p class="info-url">{{ url }}</p>
+		</div>
+	</div>
+
+	{# Open to everyone: the version running here and a link to the project, so a
+	   guest who enjoys it can find and install their own. #}
+	<div class="info-card">
+		{# MSG: Header of the About section, which names the software and links to it. #}
+		<h3 class="info-title"><i class="ph ph-info"></i>{% trans %}About{% endtrans %}</h3>
+		<p class="info-line">Palco Livre versão <strong>{{ pikaraoke_version }}</strong></p>
+		<p class="info-line"><a href="https://github.com/HeitorBoracine/PalcoLivre" target="_blank" rel="noopener">Palco Livre no GitHub</a></p>
+		<p class="info-line info-credit">Baseado no <a href="https://github.com/vicwomg/pikaraoke" target="_blank" rel="noopener">PiKaraoke</a>, software livre (GPL-3.0).</p>
+	</div>
+
+	{% if admin %}
+	<div class="info-card" id="upd-card">
+		<h3 class="info-title"><i class="ph ph-arrows-clockwise"></i>Atualizações</h3>
+		<p class="info-line">Versão instalada: <strong>{{ pikaraoke_version }}</strong> <span id="upd-latest"></span></p>
+		<p id="upd-msg" class="info-line upd-msg"></p>
+		<pre id="upd-notes" class="upd-notes" style="display: none"></pre>
+		<div id="upd-progress" class="upd-progress" style="display: none"><div id="upd-bar"></div></div>
+		<div class="upd-actions">
+			<button id="upd-check" type="button" class="upd-btn"><i class="ph ph-magnifying-glass"></i><span>Verificar atualizações</span></button>
+			<button id="upd-apply" type="button" class="upd-btn is-primary" style="display: none"><i class="ph ph-download-simple"></i><span>Atualizar agora</span></button>
+			<button id="upd-restart" type="button" class="upd-btn is-primary" style="display: none"><i class="ph ph-power"></i><span>Reiniciar agora</span></button>
+		</div>
+	</div>
+	{% endif %}
+
+	{% if admin %}
+		<div class="info-card">
+			{# MSG: Header of the information section about the computer running Pikaraoke. #}
+			<h3 class="info-title"><i class="ph ph-desktop"></i>{% trans %}System Info{% endtrans %}</h3>
+			<ul id="system-info-list" class="info-rows">
+				{# MSG: The hardware platform  #}
+				<li><span class="info-label">{% trans %}Platform:{% endtrans %}</span> <span class="info-value">{{ platform }}</span></li>
+				{# MSG: The os version  #}
+				<li><span class="info-label">{% trans %}OS Version:{% endtrans %}</span> <span class="info-value">{{ os_version }}</span></li>
+				{# MSG: The version of the program "yt-dlp". #}
+				<li><span class="info-label">{% trans %}yt-dlp version:{% endtrans %}</span> <span class="info-value">{{ youtubedl_version }}</span></li>
+				{# MSG: The JavaScript runtime yt-dlp uses. Value is a program name, or the missing-runtime note. #}
+				<li><span class="info-label">{% trans %}JavaScript runtime:{% endtrans %}</span> <span class="info-value">{% if js_runtime %}{{ js_runtime }}{% else %}{% trans %}none installed, some downloads will fail. Install Deno, Node.js, Bun or QuickJS{% endtrans %}{% endif %}</span></li>
+				{# MSG: The version of the program "ffmpeg". #}
+				<li><span class="info-label">{% trans %}FFmpeg version:{% endtrans %}</span> <span class="info-value">{{ ffmpeg_version }}{% if not is_transpose_enabled %} (sem lib-rubberband; mudança de tom indisponível){% endif %}</span></li>
+				{# MSG: The version of Pikaraoke running right now. #}
+				<li><span class="info-label">{% trans %}Pikaraoke version:{% endtrans %}</span> <span class="info-value">{{ pikaraoke_version }}</span></li>
+			</ul>
+			{# MSG: Button that copies the system info above it, for pasting into a bug report. #}
+			<button id="copy-system-info" class="op-copy-btn" type="button">{% trans %}Copy{% endtrans %}</button>
+		</div>
+
+		<div class="info-card">
+			{# MSG: Header of the information section about the System stats. #}
+			<h3 class="info-title"><i class="ph ph-chart-line-up"></i>{% trans %}System stats{% endtrans %}</h3>
+			<div class="info-stats">
+				<div class="info-stat">
+					{# MSG: The CPU usage of the computer running Pikaraoke. #}
+					<span class="info-label">{% trans %}CPU:{% endtrans %}</span>
+					<span id="system-cpu" class="info-stat-value">{{ stats.cpu }}</span>
+				</div>
+				<div class="info-stat">
+					{# MSG: The disk usage of the computer running Pikaraoke. Used by downloaded songs. #}
+					<span class="info-label">{% trans %}Disk Usage:{% endtrans %}</span>
+					<span id="system-disk" class="info-stat-value">{{ stats.disk }}</span>
+				</div>
+				<div class="info-stat">
+					{# MSG: The memory (RAM) usage of the computer running Pikaraoke. #}
+					<span class="info-label">{% trans %}Memory:{% endtrans %}</span>
+					<span id="system-memory" class="info-stat-value">{{ stats.memory }}</span>
+				</div>
+			</div>
+		</div>
+	{% endif %}
+
+	<style>
+		.info-credit { font-size: 0.82rem; color: #94a3b8; }
+		.upd-msg { color: #cbd5e1; }
+		.upd-msg.is-ok { color: #4ade80; }
+		.upd-msg.is-warn { color: #ffd166; }
+		.upd-msg.is-err { color: #fb7185; }
+		.upd-notes {
+			margin: 0;
+			max-height: 180px;
+			overflow: auto;
+			padding: 10px 12px;
+			border-radius: 12px;
+			background: rgba(255, 255, 255, 0.05);
+			border: 1px solid rgba(255, 255, 255, 0.08);
+			color: #cbd5e1;
+			font-size: 0.8rem;
+			white-space: pre-wrap;
+		}
+		.upd-progress { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+		#upd-bar { height: 100%; width: 0; background: linear-gradient(90deg, #48c78e, #ffd166); transition: width 0.3s; }
+		.upd-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+		.upd-btn {
+			display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+			height: 40px; padding: 0 16px; border-radius: 12px; cursor: pointer;
+			border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06);
+			color: #f1f5f9; font-size: 0.88rem; font-weight: 700; white-space: nowrap;
+		}
+		.upd-btn.is-primary { background: rgba(255, 209, 102, 0.16); border-color: rgba(255, 209, 102, 0.55); color: #ffd166; }
+		.upd-btn:disabled { opacity: 0.5; cursor: default; }
+		.info-card {
+			display: flex;
+			flex-direction: column;
+			gap: 14px;
+			padding: 18px;
+			margin-bottom: 16px;
+			border-radius: 18px;
+			background: #141826;
+			border: 1px solid rgba(255, 255, 255, 0.08);
+		}
+		.info-join {
+			flex-direction: row;
+			align-items: center;
+			gap: 18px;
+			background: linear-gradient(135deg, rgba(255, 209, 102, 0.1), #141826 60%);
+			border-color: rgba(255, 209, 102, 0.25);
+		}
+		.info-qr {
+			flex-shrink: 0;
+			padding: 10px;
+			border-radius: 16px;
+			background: #fff;
+		}
+		.info-qr img { display: block; width: 116px; height: 116px; }
+		.info-join-text { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+		.info-join-help { margin: 0; font-size: 0.9rem; color: #cbd5e1; }
+		.info-url {
+			margin: 0;
+			align-self: flex-start;
+			max-width: 100%;
+			padding: 6px 12px;
+			border-radius: 999px;
+			background: rgba(255, 209, 102, 0.14);
+			color: #ffd166;
+			font-weight: 700;
+			font-size: 0.95rem;
+			overflow-wrap: anywhere;
+		}
+		.info-title {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			margin: 0;
+			font-size: 1rem;
+			font-weight: 700;
+			color: #f8fafc;
+		}
+		.info-title i { color: #ffd166; font-size: 1.2rem; }
+		.info-line { margin: 0; font-size: 0.9rem; color: #cbd5e1; }
+		.info-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+		.info-rows li {
+			display: flex;
+			justify-content: space-between;
+			gap: 16px;
+			padding: 10px 0;
+			border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+			font-size: 0.86rem;
+		}
+		.info-rows li:last-child { border-bottom: 0; }
+		.info-label { color: #94a3b8; flex-shrink: 0; }
+		.info-value { color: #f1f5f9; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+		.info-stats {
+			display: grid;
+			grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+			gap: 10px;
+		}
+		.info-stat {
+			display: flex;
+			flex-direction: column;
+			gap: 6px;
+			padding: 12px 14px;
+			border-radius: 14px;
+			background: rgba(255, 255, 255, 0.04);
+			border: 1px solid rgba(255, 255, 255, 0.07);
+		}
+		.info-stat-value { color: #ffd166; font-weight: 700; font-size: 0.9rem; overflow-wrap: anywhere; }
+		.op-copy-btn {
+			align-self: flex-start;
+			min-height: 38px;
+			padding: 6px 18px;
+			border-radius: 12px;
+			border: 1px solid rgba(255, 209, 102, 0.4);
+			background: rgba(255, 209, 102, 0.16);
+			color: #ffd166;
+			font-weight: 600;
+			cursor: pointer;
+		}
+		@media screen and (max-width: 480px) {
+			.info-join { flex-direction: column; text-align: center; }
+			.info-url { align-self: center; }
+			.info-rows li { flex-direction: column; gap: 2px; }
+			.info-value { text-align: left; }
+		}
+	</style>
+
+{% endblock %}

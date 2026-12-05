@@ -1,0 +1,111 @@
+{% extends 'base.html' %}
+
+{% block scripts %}
+<script>
+  $(function () {
+    $("#start-tournament-form").on("submit", function (e) {
+      e.preventDefault();
+      var name = $("#tournament-name-input").val().trim() || "Torneio do Churrasco";
+      $.ajax({
+        url: window.pikaraokeConfig.basePath + "/api/party/tournament/start",
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ name: name })
+      }).done(function () {
+        showNotification("Torneio iniciado: " + name, "is-success");
+        window.location.reload();
+      });
+    });
+
+    $("#end-tournament-btn").on("click", function () {
+      $.post(window.pikaraokeConfig.basePath + "/api/party/tournament/end").done(function () {
+        showNotification("Torneio encerrado!", "is-info");
+        window.location.reload();
+      });
+    });
+  });
+</script>
+{% endblock %}
+
+{% block content %}
+{% if admin %}
+<div class="box has-background-dark mb-4">
+  {% if board.tournament_name %}
+  <div class="is-flex is-justify-content-space-between is-align-items-center is-flex-wrap-wrap is-gap-2">
+    <div>
+      <span class="tag is-warning is-medium mb-3">🏆 Torneio Ativo</span>
+      <p class="title is-5 mt-1 mb-0">{{ board.tournament_name }}</p>
+    </div>
+    <button id="end-tournament-btn" class="button is-danger is-small">Encerrar Torneio</button>
+  </div>
+  {% else %}
+  <form id="start-tournament-form" class="is-flex is-gap-2 is-align-items-center is-flex-wrap-wrap">
+    <span class="has-text-weight-bold"><i class="ph ph-trophy"></i> Iniciar Modo Torneio:</span>
+    <input id="tournament-name-input" class="input is-small" style="max-width: 280px;" type="text" placeholder="Ex: Torneio Churrasco de Sábado" />
+    <button type="submit" class="button is-warning is-small">Começar Torneio</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% set active_board = tournament_board if tournament_board else board %}
+
+{% if active_board.top_singers %}
+<h2 class="subtitle is-5 has-text-warning mb-3">
+  {% if tournament_board %}🏆 Pódio do Torneio ({{ board.tournament_name }}){% else %}🏆 Pódio Geral de Cantores{% endif %}
+</h2>
+<div class="podium-grid">
+  {% for singer in active_board.top_singers[:3] %}
+  <div class="podium-card rank-{{ loop.index }}">
+    <div style="font-size: 2rem;">{% if loop.index == 1 %}🥇{% elif loop.index == 2 %}🥈{% else %}🥉{% endif %}</div>
+    <div class="is-size-5 has-text-weight-bold has-text-white">{{ singer.singer_name }}</div>
+    <div class="is-size-3 has-text-warning has-text-weight-extrabold">{{ singer.best_score }} pts</div>
+    <div class="is-size-7 has-text-grey-light">
+      Média: {{ singer.avg_score }} · {{ singer.performances }} música(s) · 🔥 {{ singer.total_reactions }}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2 class="subtitle is-5 has-text-warning mt-4 mb-3">🎤 Melhores Apresentações</h2>
+{% if active_board.top_performances %}
+<div class="perf-score-list">
+  {% for p in active_board.top_performances %}
+  <div class="perf-score-card">
+    <div class="perf-score-top">
+      <div class="is-flex is-align-items-center is-gap-2" style="min-width: 0;">
+        <span class="perf-score-rank">#{{ loop.index }}</span>
+        <strong class="has-text-white is-truncated">{{ p.singer_name }}</strong>
+        {% if p.is_duet %}<span class="tag is-info is-light is-small is-rounded">Dueto</span>{% endif %}
+      </div>
+      <span class="tag is-warning is-medium is-rounded has-text-weight-extrabold">{{ p.total_score }} pts</span>
+    </div>
+    <div class="perf-score-song">{{ p.song_title }}</div>
+    <div class="perf-score-pills">
+      {% if p.mic_score is not none %}<span class="perf-score-pill">🎤 Mic: {{ p.mic_score }}</span>{% endif %}
+      {% if p.audience_score is not none %}<span class="perf-score-pill">⭐ Plateia: {{ p.audience_score }} ({{ p.votes_count }})</span>{% endif %}
+      {% if p.reaction_bonus %}<span class="perf-score-pill">🔥 Reações: {{ "%+d"|format(p.reaction_bonus) }}</span>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="has-text-grey-light">Nenhuma apresentação pontuada ainda. Assim que uma música terminar na tela da TV, a nota aparece aqui automaticamente!</p>
+{% endif %}
+
+{% if photos %}
+<hr />
+<h2 class="subtitle is-5 has-text-warning mb-3">📸 Fotos da Festa (Modo Foto)</h2>
+<div class="columns is-multiline is-mobile">
+  {% for ph in photos %}
+  <div class="column is-4-tablet is-6-mobile">
+    <div class="box p-2 has-background-dark has-text-centered">
+      <img src="{{ url_for('party.serve_photo', filename=ph) }}" alt="{{ ph }}" style="border-radius: 8px; max-height: 180px; object-fit: cover;" />
+      <p class="is-size-7 has-text-grey-light mt-1 is-truncated">{{ ph }}</p>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,2413 @@
+# Portuguese (Brazil) translations for pikaraoke.
+# Copyright (C) 2022 ORGANIZATION
+# This file is distributed under the same license as the Pikaraoke project.
+# FIRST AUTHOR <mawkee@gmail.com>, 2022.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PROJECT VERSION\n"
+"Report-Msgid-Bugs-To: mawkee@gmail.com\n"
+"POT-Creation-Date: 2026-12-02 22:35-0300\n"
+"PO-Revision-Date: 2022-06-28 18:57-0300\n"
+"Last-Translator: FULL NAME <mawkee@gmail.com>\n"
+"Language: pt_BR\n"
+"Language-Team: pt_BR <LL@li.org>\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#: pikaraoke/karaoke.py:721
+#, python-format
+msgid "Transposing by %s semitones: %s"
+msgstr "Transpondo em %s semitons: %s"
+
+#: pikaraoke/karaoke.py:734
+#, python-format
+msgid "Volume: %s"
+msgstr "Volume: %s"
+
+#: pikaraoke/karaoke.py:766 pikaraoke/lib/playback_controller.py:310
+#, python-format
+msgid "Skip: %s"
+msgstr "Pulando: %s"
+
+#: pikaraoke/lib/auth.py:123
+msgid "You don't have permission to do that"
+msgstr "Você não tem permissão para fazer isso"
+
+#: pikaraoke/lib/download_manager.py:268
+#, python-format
+msgid "Download queued (#%d): %s"
+msgstr "Música adicionada à fila (#%d): %s"
+
+#: pikaraoke/lib/download_manager.py:272
+#, python-format
+msgid "Download starting: %s"
+msgstr "Baixando vídeo: %s"
+
+#: pikaraoke/lib/download_manager.py:466
+#, python-format
+msgid "Downloading video: %s"
+msgstr "Baixando vídeo: %s"
+
+#: pikaraoke/lib/download_manager.py:492
+msgid "Error downloading song: "
+msgstr "Erro ao baixar a música: "
+
+#: pikaraoke/lib/download_manager.py:512
+#, python-format
+msgid "Downloaded and queued: %s"
+msgstr "Música adicionada à fila: %s"
+
+#: pikaraoke/lib/download_manager.py:516
+#, python-format
+msgid "Downloaded: %s"
+msgstr "Baixada: %s"
+
+#: pikaraoke/lib/download_manager.py:544
+msgid "Error queueing song: "
+msgstr "Erro ao adicionar a música à fila: "
+
+# auto-translated
+#: pikaraoke/lib/playback_controller.py:117
+#, python-format
+msgid "Song file not found: %s"
+msgstr "Arquivo de música não encontrado: %s"
+
+# auto-translated
+#: pikaraoke/lib/playback_controller.py:146
+msgid "Stream was not playable! Skipping track"
+msgstr "A transmissão não estava reproduzível! Pular pista"
+
+#: pikaraoke/lib/playback_controller.py:283
+#, python-format
+msgid "Song ended abnormally: %s"
+msgstr "A música terminou de forma anormal: %s"
+
+#: pikaraoke/lib/playback_controller.py:326
+#, python-format
+msgid "Resume: %s"
+msgstr "Retomando: %s"
+
+# auto-translated
+#: pikaraoke/lib/playback_controller.py:329
+#, python-format
+msgid "Pause: %s"
+msgstr "Pausa: %s"
+
+#: pikaraoke/lib/preference_manager.py:147
+msgid "Your preferences were changed successfully"
+msgstr "Suas preferências foram alteradas com sucesso"
+
+#: pikaraoke/lib/preference_manager.py:150 pikaraoke/templates/settings.html:19
+msgid "Something went wrong! Your preferences were not changed"
+msgstr "Algo deu errado! Suas preferências não foram alteradas"
+
+#: pikaraoke/lib/preference_manager.py:167
+msgid "Your preferences were cleared successfully"
+msgstr "Suas preferências foram limpas com sucesso"
+
+#: pikaraoke/lib/preference_manager.py:170
+msgid "Something went wrong! Your preferences were not cleared"
+msgstr "Algo deu errado! Suas preferências não foram limpas"
+
+# auto-translated
+#: pikaraoke/lib/queue_manager.py:129
+#, python-format
+msgid "Song is already in the queue: %s"
+msgstr "A música já está na fila: %s"
+
+#: pikaraoke/lib/queue_manager.py:137
+#, python-format
+msgid "You reached the limit of %s song(s) from an user in queue!"
+msgstr "Você atingiu o limite de %s música(s) de um usuário na fila!"
+
+#: pikaraoke/lib/queue_manager.py:150
+#, python-format
+msgid "%s added to top of queue: %s"
+msgstr "%s adicionado ao topo da fila: %s"
+
+#: pikaraoke/lib/queue_manager.py:159
+#, python-format
+msgid "%s added to the queue: %s"
+msgstr "%s adicionou à fila: %s"
+
+#: pikaraoke/lib/queue_manager.py:174
+#, python-format
+msgid "Song added to the queue: %s"
+msgstr "Música adicionada à fila: %s"
+
+#: pikaraoke/lib/queue_manager.py:253 pikaraoke/templates/base.html:67 pikaraoke/templates/base.html:71
+msgid "Clear queue"
+msgstr "Fila limpa"
+
+# auto-translated
+#: pikaraoke/lib/stream_manager.py:144
+#, python-format
+msgid "Error resolving file: %s"
+msgstr "Erro ao resolver arquivo: %s"
+
+# auto-translated
+#: pikaraoke/lib/stream_manager.py:181
+msgid "Failed to prepare stream"
+msgstr "Falha ao preparar stream"
+
+#: pikaraoke/routes/admin.py:105
+msgid "Updating yt-dlp! Should take a minute or two... "
+msgstr "Atualizando o yt-dlp! Isso deve levar um ou dois minutos... "
+
+#: pikaraoke/routes/admin.py:126
+msgid "Exiting pikaraoke now!"
+msgstr "Encerrando o Palco Livre agora!"
+
+#: pikaraoke/routes/admin.py:134
+msgid "Shutting down system now!"
+msgstr "Desligando o sistema!"
+
+#: pikaraoke/routes/admin.py:137
+msgid "Shutdown failed: pikaraoke does not have permission to power off this system."
+msgstr "Falha ao desligar: o Palco Livre não tem permissão para desligar este sistema."
+
+#: pikaraoke/routes/admin.py:146
+msgid "Rebooting system now!"
+msgstr "Reiniciando o sistema!"
+
+#: pikaraoke/routes/admin.py:149
+msgid "Reboot failed: pikaraoke does not have permission to restart this system."
+msgstr "Falha ao reiniciar: o Palco Livre não tem permissão para reiniciar este sistema."
+
+#: pikaraoke/routes/admin.py:159
+msgid "Expanding filesystem and rebooting system now!"
+msgstr "Expandindo o sistema e reiniciando!"
+
+#: pikaraoke/routes/admin.py:161
+msgid "Expand failed: pikaraoke does not have permission to resize the filesystem."
+msgstr "Falha ao expandir: o Palco Livre não tem permissão para redimensionar o sistema de arquivos."
+
+#: pikaraoke/routes/admin.py:165
+msgid "Cannot expand fs on non-raspberry pi devices!"
+msgstr "Não é possivel expandir o sistema de arquivos em dispositivos não-raspberry pi!"
+
+#: pikaraoke/routes/admin.py:177
+msgid "Admin mode granted!"
+msgstr "Modo administrador concedido!"
+
+#: pikaraoke/routes/admin.py:182
+#, python-format
+msgid "Too many attempts. Try again in %(seconds)d seconds."
+msgstr "Muitas tentativas. Tente novamente em %(seconds)d segundos."
+
+#: pikaraoke/routes/admin.py:189
+msgid "Incorrect admin password!"
+msgstr "Senha de administração incorreta!"
+
+# auto-translated
+#: pikaraoke/routes/admin.py:206
+msgid "Admin password set. Other devices will need to log in again."
+msgstr "Senha de administrador definida. Outros dispositivos precisarão fazer login novamente."
+
+# auto-translated
+#: pikaraoke/routes/admin.py:209
+msgid "Admin password cleared. Everyone is an admin again."
+msgstr "Senha de administrador apagada. Todo mundo é administrador novamente."
+
+#: pikaraoke/routes/admin.py:221
+msgid "Logged out of admin mode!"
+msgstr "Você saiu do modo administrador!"
+
+#: pikaraoke/routes/batch_song_renamer.py:136
+msgid "Accept suggested name"
+msgstr "Aceitar nome sugerido"
+
+#: pikaraoke/routes/batch_song_renamer.py:144
+msgid "Batch Song Renamer"
+msgstr "Renomear músicas em lote"
+
+# auto-translated
+#: pikaraoke/routes/batch_song_renamer.py:237
+#, python-format
+msgid "Error: Can't edit this song because it is queued or playing: %s"
+msgstr "Erro: não é possível editar esta música porque ela está na fila ou tocando: %s"
+
+#: pikaraoke/routes/batch_song_renamer.py:244
+#, python-format
+msgid "Error renaming file: '%s' to '%s', Filename already exists"
+msgstr "Erro ao renomear o arquivo: '%s' para '%s', Nome do arquivo já existe"
+
+# auto-translated
+#: pikaraoke/routes/batch_song_renamer.py:253 pikaraoke/routes/files.py:342
+msgid "This song started playing while you were editing it. Rename it when it finishes."
+msgstr "Esta música começou a tocar enquanto você a editava. Renomeie-o quando terminar."
+
+# auto-translated
+#: pikaraoke/routes/batch_song_renamer.py:258 pikaraoke/routes/files.py:348
+#, python-format
+msgid "Error renaming file: %s"
+msgstr "Erro ao renomear arquivo: %s"
+
+# auto-translated
+#: pikaraoke/routes/files.py:217 pikaraoke/templates/base.html:715 pikaraoke/templates/base.html:718
+msgid "Songs"
+msgstr "Músicas"
+
+# auto-translated
+#: pikaraoke/routes/files.py:248
+msgid "Error: Can't delete this song because it is queued or playing"
+msgstr "Erro: não é possível excluir esta música porque ela está na fila ou tocando"
+
+#: pikaraoke/routes/files.py:257
+#, python-format
+msgid "Error deleting file: %s"
+msgstr "Erro ao excluir arquivo: %s"
+
+#: pikaraoke/routes/files.py:261
+#, python-format
+msgid "Song deleted: %s"
+msgstr "Música removida: %s"
+
+# auto-translated
+#: pikaraoke/routes/files.py:273
+msgid "Rename Song"
+msgstr "Renomear música"
+
+# auto-translated
+#: pikaraoke/routes/files.py:295
+msgid "This song is playing. Rename it when it finishes."
+msgstr "Esta música está tocando. Renomeie-o quando terminar."
+
+# auto-translated
+#: pikaraoke/routes/files.py:316
+msgid "Enter a name for this song."
+msgstr "Digite um nome para esta música."
+
+# auto-translated
+#: pikaraoke/routes/files.py:322
+msgid "This song is no longer in the library. It may have been renamed or deleted from another device."
+msgstr "Esta música não está mais na biblioteca. Pode ter sido renomeado ou excluído de outro dispositivo."
+
+# auto-translated
+#: pikaraoke/routes/files.py:334
+#, python-format
+msgid "A song called '%s' already exists."
+msgstr "Uma música chamada '%s' já existe."
+
+#: pikaraoke/routes/files.py:353
+#, python-format
+msgid "Renamed file: %s to %s"
+msgstr "Música renomeada: %s para %s"
+
+#: pikaraoke/routes/home.py:26 pikaraoke/templates/home.html:100
+msgid "Now Playing"
+msgstr "Tocando agora"
+
+#: pikaraoke/routes/info.py:28 pikaraoke/templates/base.html:801
+msgid "Info"
+msgstr "Informações"
+
+#: pikaraoke/routes/info.py:53
+msgid "CPU usage query unsupported"
+msgstr "Consulta de uso da CPU não suportada"
+
+#: pikaraoke/routes/queue.py:28 pikaraoke/templates/base.html:706 pikaraoke/templates/base.html:708
+#: pikaraoke/templates/settings.html:591
+msgid "Queue"
+msgstr "Fila"
+
+# auto-translated
+#: pikaraoke/routes/queue_api.py:42 pikaraoke/routes/search_api.py:54 pikaraoke/routes/sessions_api.py:86
+#: pikaraoke/routes/sessions_api.py:141 pikaraoke/routes/singers_api.py:30 pikaraoke/routes/singers_api.py:73
+msgid "A name is required"
+msgstr "É necessário um nome"
+
+#: pikaraoke/routes/queue_api.py:46 pikaraoke/routes/singers_api.py:34 pikaraoke/routes/singers_api.py:77
+#, python-format
+msgid "Name must be %(max)d characters or fewer"
+msgstr "O nome deve ter no máximo %(max)d caracteres"
+
+#: pikaraoke/routes/queue_api.py:51 pikaraoke/routes/search_api.py:57 pikaraoke/routes/singers_api.py:39
+#: pikaraoke/routes/singers_api.py:81
+msgid "Invalid singer name"
+msgstr "Nome de cantor inválido"
+
+#: pikaraoke/routes/queue_api.py:89
+msgid "Ran out of songs!"
+msgstr "Acabaram as músicas!"
+
+#: pikaraoke/routes/queue_api.py:162
+msgid "Song is not in the library"
+msgstr "A música não está na biblioteca"
+
+#: pikaraoke/routes/queue_api.py:172 pikaraoke/routes/singers_api.py:59
+#, python-format
+msgid "This name was merged into %(name)s. Set your name to continue."
+msgstr "Este nome foi mesclado com %(name)s. Defina seu nome para continuar."
+
+# auto-translated
+#: pikaraoke/routes/search.py:49 pikaraoke/templates/base.html:721 pikaraoke/templates/base.html:724
+msgid "Add New"
+msgstr "Adicionar novo"
+
+#: pikaraoke/routes/search_api.py:22
+msgid "Invalid YouTube URL"
+msgstr "Link do YouTube inválido"
+
+# auto-translated
+#: pikaraoke/routes/sessions.py:64 pikaraoke/templates/base.html:784
+msgid "Sessions"
+msgstr "Sessões"
+
+# auto-translated
+#: pikaraoke/routes/sessions.py:81 pikaraoke/templates/base.html:778
+msgid "Play History"
+msgstr "Histórico de Músicas"
+
+# auto-translated
+#: pikaraoke/routes/sessions.py:104 pikaraoke/templates/base.html:773
+msgid "Rankings"
+msgstr "Classificações"
+
+# auto-translated
+#: pikaraoke/routes/sessions_api.py:116
+msgid "A session is required"
+msgstr "É necessária uma sessão"
+
+# auto-translated
+#: pikaraoke/routes/sessions_api.py:199
+msgid "Play not found"
+msgstr "Apresentação não encontrada"
+
+# auto-translated
+#: pikaraoke/routes/sessions_api.py:240 pikaraoke/routes/sessions_api.py:244 pikaraoke/routes/sessions_api.py:258
+#: pikaraoke/routes/sessions_api.py:267 pikaraoke/routes/sessions_api.py:324
+msgid "Session not found"
+msgstr "Sessão não encontrada"
+
+# auto-translated
+#: pikaraoke/routes/sessions_api.py:293
+msgid "Played At"
+msgstr "Jogado em"
+
+# auto-translated
+#: pikaraoke/routes/sessions_api.py:293
+msgid "Performer"
+msgstr "Intérprete"
+
+# auto-translated
+#: pikaraoke/routes/sessions_api.py:293 pikaraoke/templates/history.html:426 pikaraoke/templates/history.html:467
+#: pikaraoke/templates/rankings.html:96
+msgid "Song"
+msgstr "Canção"
+
+# auto-translated
+#: pikaraoke/routes/sessions_api.py:305
+msgid "PiKaraoke - Play History"
+msgstr "Palco Livre - Histórico de Músicas"
+
+# auto-translated
+#: pikaraoke/routes/settings.py:33 pikaraoke/templates/base.html:795
+msgid "Settings"
+msgstr "Configurações"
+
+#: pikaraoke/routes/singers.py:30 pikaraoke/templates/base.html:789
+msgid "Singers"
+msgstr "Cantores"
+
+#: pikaraoke/routes/singers_api.py:114
+msgid "You can only change your own name"
+msgstr "Você só pode alterar o seu próprio nome"
+
+#: pikaraoke/routes/singers_api.py:120
+msgid "That name is already taken"
+msgstr "Esse nome já está em uso"
+
+#: pikaraoke/routes/singers_api.py:123 pikaraoke/routes/singers_api.py:161
+msgid "That name is reserved"
+msgstr "Esse nome é reservado"
+
+#: pikaraoke/routes/singers_api.py:164
+msgid "Singer not found"
+msgstr "Cantor não encontrado"
+
+#: pikaraoke/routes/splash.py:26
+msgid "Never sing again... ever."
+msgstr "Melhor ficar só na churrasqueira hoje! 😂"
+
+#: pikaraoke/routes/splash.py:27
+msgid "That was a really good impression of a dying cat!"
+msgstr "Os vizinhos acabaram de chamar reforço! 😹"
+
+#: pikaraoke/routes/splash.py:28
+msgid "Thank God it's over."
+msgstr "Graças a Deus acabou! Brincadeira, manda outra! 😅"
+
+#: pikaraoke/routes/splash.py:29
+msgid "Pass the mic, please!"
+msgstr "Passa o microfone pro próximo, por favor! 🎤"
+
+#: pikaraoke/routes/splash.py:30
+msgid "Well, I'm sure you're very good at your day job."
+msgstr "Tenho certeza que você manda muito bem no trabalho! 😂"
+
+#: pikaraoke/routes/splash.py:33
+msgid "I've seen better."
+msgstr "Já vi melhores... mas deu pro gasto! 👏"
+
+#: pikaraoke/routes/splash.py:34
+msgid "Ok... just ok."
+msgstr "Olha, nota honesta — tá aprovado no churrasco! 🍺"
+
+#: pikaraoke/routes/splash.py:35
+msgid "Not bad for an amateur."
+msgstr "Nada mal! Já dá pra puxar o coro da galera! 🎶"
+
+#: pikaraoke/routes/splash.py:36
+msgid "You put on a decent show."
+msgstr "Mandou bem! A plateia curtiu o show! 🌟"
+
+#: pikaraoke/routes/splash.py:37
+msgid "That was... something."
+msgstr "Teve emoção, teve garra — valeu demais! 🔥"
+
+#: pikaraoke/routes/splash.py:40
+msgid "Congratulations! That was unbelievable!"
+msgstr "ESPETACULAR! Que show incrível no Palco Livre! 🏆🔥"
+
+#: pikaraoke/routes/splash.py:41
+msgid "Wow, have you tried auditioning for The Voice?"
+msgstr "UAU! Já pensou em se inscrever no The Voice?! 🎤🌟"
+
+#: pikaraoke/routes/splash.py:42
+msgid "Please, sing another one!"
+msgstr "BIS! Canta mais uma agora mesmo! 👏🔥"
+
+#: pikaraoke/routes/splash.py:43
+msgid "You rock! You know that?!"
+msgstr "ARRASOU! Você nasceu pro palco! 🤩🎶"
+
+#: pikaraoke/routes/splash.py:44
+msgid "Woah, who let Freddie Mercury in here?"
+msgstr "Eita, quem deixou o Freddie Mercury entrar no churrasco?! 👑🔥"
+
+# auto-translated
+#: pikaraoke/routes/stream.py:280
+msgid "Failed to stream subtitle: "
+msgstr "Falha ao transmitir legenda:"
+
+#: pikaraoke/templates/base.html:43 pikaraoke/templates/base.html:729 pikaraoke/templates/base.html:732
+msgid "Join in"
+msgstr "Entrar"
+
+#: pikaraoke/templates/base.html:45
+msgid "Profile"
+msgstr "Perfil"
+
+#: pikaraoke/templates/base.html:47
+msgid "Join"
+msgstr "Entrar"
+
+#: pikaraoke/templates/base.html:49 pikaraoke/templates/base.html:869 pikaraoke/templates/edit.html:167
+msgid "Save"
+msgstr "Salvar"
+
+#: pikaraoke/templates/base.html:51
+msgid "Editing your name renames you everywhere."
+msgstr "Alterar seu nome atualiza ele em todo o sistema."
+
+#: pikaraoke/templates/base.html:53
+#, python-brace-format
+msgid "You are now {name}"
+msgstr "Agora você é {name}"
+
+#: pikaraoke/templates/base.html:55 pikaraoke/templates/settings.html:857
+msgid "Log out"
+msgstr "Log out"
+
+#: pikaraoke/templates/base.html:57 pikaraoke/templates/files.html:517 pikaraoke/templates/singers.html:501
+msgid "Name"
+msgstr "Nome"
+
+#: pikaraoke/templates/base.html:59
+msgid "This name is visible to everyone."
+msgstr "Este nome fica visível para todos na festa."
+
+#: pikaraoke/templates/base.html:61
+msgid "Your name"
+msgstr "Seu nome"
+
+#: pikaraoke/templates/base.html:63 pikaraoke/templates/singers.html:51 pikaraoke/templates/singers.html:528
+msgid "This cannot be undone."
+msgstr "Esta ação não pode ser desfeita."
+
+#: pikaraoke/templates/base.html:65 pikaraoke/templates/sessions.html:49 pikaraoke/templates/singers.html:53
+#: pikaraoke/templates/singers.html:475 pikaraoke/templates/singers.html:477
+msgid "Delete"
+msgstr "Excluir"
+
+#: pikaraoke/templates/base.html:69
+msgid "Remove every song from the queue?"
+msgstr "Remover todas as músicas da fila?"
+
+#: pikaraoke/templates/base.html:73
+msgid "Delete song"
+msgstr "Excluir música"
+
+#: pikaraoke/templates/base.html:75
+msgid "Delete this song from the library?"
+msgstr "Excluir esta música da biblioteca?"
+
+# auto-translated
+#: pikaraoke/templates/base.html:77
+#, python-brace-format
+msgid "{value} semitones"
+msgstr "{value} semitons"
+
+# auto-translated
+#: pikaraoke/templates/base.html:79
+#, python-brace-format
+msgid "Transpose this song: {label}?"
+msgstr "Transponha esta música: {label}?"
+
+#: pikaraoke/templates/base.html:81
+msgid "Transpose song"
+msgstr "Alterar tom da música"
+
+#: pikaraoke/templates/base.html:83
+msgid "Transpose"
+msgstr "Alterar tom"
+
+#: pikaraoke/templates/base.html:85
+#, python-brace-format
+msgid "Key changed: {label}"
+msgstr "Tom alterado: {label}"
+
+# auto-translated
+#: pikaraoke/templates/base.html:87
+msgid "Are you sure you want to restart this track?"
+msgstr "Tem certeza de que deseja reiniciar esta faixa?"
+
+#: pikaraoke/templates/base.html:89
+msgid "Restart track"
+msgstr "Reiniciar música"
+
+# auto-translated
+#: pikaraoke/templates/base.html:91 pikaraoke/templates/queue.html:678
+msgid "Restart"
+msgstr "Reiniciar"
+
+#: pikaraoke/templates/base.html:93
+msgid "Skip track"
+msgstr "Pular música"
+
+#: pikaraoke/templates/base.html:95
+msgid "Skip this track? If you didn't add this song, ask permission first."
+msgstr "Pular esta música? Se não foi você quem colocou, peça permissão antes."
+
+# auto-translated
+#: pikaraoke/templates/base.html:97 pikaraoke/templates/home.html:640 pikaraoke/templates/queue.html:686
+msgid "Skip"
+msgstr "Pular"
+
+# auto-translated
+#: pikaraoke/templates/base.html:99
+msgid ""
+"A semitone is also known as a half-step. It is the smallest interval used in classical Western music, equal to a "
+"twelfth of an octave or half a tone."
+msgstr ""
+"Um semitom também é conhecido como meio tom. É o menor intervalo usado na música clássica ocidental, igual a um "
+"duodécimo de oitava ou meio tom."
+
+# auto-translated
+#: pikaraoke/templates/base.html:101
+msgid "Are you sure you want to expand the filesystem? This will reboot your raspberry pi."
+msgstr "Tem certeza de que deseja expandir o sistema de arquivos? Isso irá reiniciar o seu Raspberry Pi."
+
+#: pikaraoke/templates/base.html:103
+msgid "Expand filesystem"
+msgstr "Expandir sistema de arquivos"
+
+#: pikaraoke/templates/base.html:105
+msgid "Expand"
+msgstr "Expandir"
+
+# auto-translated
+#: pikaraoke/templates/base.html:107
+msgid "Error"
+msgstr "Erro"
+
+#: pikaraoke/templates/base.html:109
+msgid "Add to favourites"
+msgstr "Adicionar aos favoritos"
+
+#: pikaraoke/templates/base.html:111
+msgid "Remove from favourites"
+msgstr "Remover dos favoritos"
+
+#: pikaraoke/templates/base.html:113
+#, python-brace-format
+msgid "Added to favourites: {title}"
+msgstr "Adicionada aos favoritos: {title}"
+
+#: pikaraoke/templates/base.html:115
+#, python-brace-format
+msgid "Removed from favourites: {title}"
+msgstr "Removida dos favoritos: {title}"
+
+# auto-translated
+#: pikaraoke/templates/base.html:344 pikaraoke/templates/base.html:814
+#, python-brace-format
+msgid "Current session: {name}"
+msgstr "Sessão atual: {name}"
+
+#: pikaraoke/templates/base.html:700 pikaraoke/templates/base.html:702
+msgid "Home"
+msgstr "Home"
+
+# auto-translated
+#: pikaraoke/templates/base.html:868 pikaraoke/templates/base.html:894 pikaraoke/templates/edit.html:172
+#: pikaraoke/templates/singers.html:534
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: pikaraoke/templates/batch-song-renamer.html:134
+msgid ""
+"The loading process may take a few seconds, as the song titles are compared online. Loading time may vary based on "
+"your internet connection."
+msgstr ""
+"O carregamento pode levar alguns segundos enquanto os títulos são comparados online. O tempo depende da sua conexão "
+"com a internet."
+
+#: pikaraoke/templates/batch-song-renamer.html:140
+msgid "To rename"
+msgstr "Para renomear"
+
+# auto-translated
+#: pikaraoke/templates/batch-song-renamer.html:144 pikaraoke/templates/files.html:500
+#: pikaraoke/templates/partials/alpha_bar.html:2
+msgid "All songs"
+msgstr "Todas as músicas"
+
+# auto-translated
+#: pikaraoke/templates/batch-song-renamer.html:151
+msgid "Loading songs..."
+msgstr "Carregando músicas..."
+
+# auto-translated
+#: pikaraoke/templates/edit.html:49
+msgid "Click a suggestion to use it as the new filename."
+msgstr "Clique em uma sugestão para usá-la como o novo nome de arquivo."
+
+#: pikaraoke/templates/edit.html:52
+msgid "No suggestion!"
+msgstr "Sem sugestões!"
+
+# auto-translated
+#: pikaraoke/templates/edit.html:106
+msgid "Current filename"
+msgstr "Nome do arquivo atual"
+
+# auto-translated
+#: pikaraoke/templates/edit.html:125
+msgid "New filename"
+msgstr "Novo nome de arquivo"
+
+# auto-translated
+#: pikaraoke/templates/edit.html:136
+msgid "Auto Format"
+msgstr "Formatação automática"
+
+# auto-translated
+#: pikaraoke/templates/edit.html:141
+msgid "Swap Artist/Title"
+msgstr "Trocar Artista/Título"
+
+# auto-translated
+#: pikaraoke/templates/edit.html:148
+msgid "Suggest from iTunes"
+msgstr "Sugerir do iTunes"
+
+# auto-translated
+#: pikaraoke/templates/edit.html:153 pikaraoke/templates/settings.html:734
+msgid "iTunes search country"
+msgstr "País de pesquisa do iTunes"
+
+#: pikaraoke/templates/edit.html:183
+msgid "Delete this song"
+msgstr "Apagar esta música"
+
+# auto-translated
+#: pikaraoke/templates/files.html:304 pikaraoke/templates/files.html:305
+msgid "Bulk rename"
+msgstr "Renomear em massa"
+
+# auto-translated
+#: pikaraoke/templates/files.html:313
+msgid "Available in the library"
+msgstr "Disponível na biblioteca"
+
+# auto-translated
+#: pikaraoke/templates/files.html:427
+msgid "All folders"
+msgstr "Todas as pastas"
+
+# auto-translated
+#: pikaraoke/templates/files.html:453
+msgid "Search by title, artist..."
+msgstr "Pesquise por título, artista..."
+
+#: pikaraoke/templates/files.html:461 pikaraoke/templates/search.html:525
+msgid "Clear"
+msgstr "Limpar"
+
+#: pikaraoke/templates/files.html:502
+msgid "Your favourites"
+msgstr "Seus favoritos"
+
+# auto-translated
+#: pikaraoke/templates/files.html:505
+msgid "Folders"
+msgstr "Pastas"
+
+#: pikaraoke/templates/files.html:524
+msgid "Date"
+msgstr "Data"
+
+# auto-translated
+#: pikaraoke/templates/history.html:41 pikaraoke/templates/history.html:506
+msgid "Delete entry"
+msgstr "Excluir entrada"
+
+# auto-translated
+#: pikaraoke/templates/history.html:43
+msgid "Delete this entry from the play log?"
+msgstr "Excluir esta entrada do registro de reprodução?"
+
+# auto-translated
+#: pikaraoke/templates/history.html:45 pikaraoke/templates/rankings.html:136
+msgid "Nothing has been played yet."
+msgstr "Nada foi jogado ainda."
+
+# auto-translated
+#: pikaraoke/templates/history.html:47 pikaraoke/templates/history.html:459
+msgid "Played"
+msgstr "Jogado"
+
+# auto-translated
+#: pikaraoke/templates/history.html:49
+msgid "Skipped"
+msgstr "Ignorado"
+
+# auto-translated
+#: pikaraoke/templates/history.html:51
+msgid "Playing"
+msgstr "Jogando"
+
+#: pikaraoke/templates/history.html:53
+msgid "Paused"
+msgstr "Pausado"
+
+# auto-translated
+#: pikaraoke/templates/history.html:186 pikaraoke/templates/partials/browse_results.html:58
+#: pikaraoke/templates/partials/browse_results.html:59 pikaraoke/templates/queue.html:166
+#: pikaraoke/templates/queue.html:388 pikaraoke/templates/rankings.html:119 pikaraoke/templates/rankings.html:120
+#: pikaraoke/templates/sessions.html:165
+msgid "Options"
+msgstr "Opções"
+
+#: pikaraoke/templates/history.html:406 pikaraoke/templates/history.html:463 pikaraoke/templates/rankings.html:149
+msgid "Singer"
+msgstr "Cantor"
+
+#: pikaraoke/templates/history.html:415
+msgid "Show all singers"
+msgstr "Mostrar todos os cantores"
+
+#: pikaraoke/templates/history.html:432
+msgid "Show all songs"
+msgstr "Mostrar todas as músicas"
+
+# auto-translated
+#: pikaraoke/templates/history.html:441
+msgid "Hide skipped"
+msgstr "Ocultar ignorado"
+
+# auto-translated
+#: pikaraoke/templates/history.html:471
+msgid "Status"
+msgstr "Status"
+
+#: pikaraoke/templates/history.html:491 pikaraoke/templates/partials/browse_results.html:27
+#: pikaraoke/templates/partials/song_options_modal.html:16 pikaraoke/templates/search.html:348
+#: pikaraoke/templates/search.html:550 pikaraoke/templates/search.html:618 pikaraoke/templates/search.html:628
+msgid "Add to queue"
+msgstr "Adicionar à fila"
+
+# auto-translated
+#: pikaraoke/templates/history.html:501
+msgid "This song is no longer in the library"
+msgstr "Esta música não está mais na biblioteca"
+
+#: pikaraoke/templates/home.html:26
+#, python-format
+msgid "Welcome to %(name)s"
+msgstr "Bem-vindo ao %(name)s"
+
+#: pikaraoke/templates/home.html:101
+msgid "Now playing"
+msgstr "Tocando agora"
+
+#: pikaraoke/templates/home.html:103
+msgid "Ready to Start"
+msgstr "Pronto para Começar"
+
+#: pikaraoke/templates/home.html:104
+msgid "Ready to start"
+msgstr "Pronto para começar"
+
+#: pikaraoke/templates/home.html:106
+msgid "Nothing Playing"
+msgstr "Nada Tocando"
+
+#: pikaraoke/templates/home.html:107
+msgid "Nothing is playing"
+msgstr "Nenhuma música tocando"
+
+#: pikaraoke/templates/home.html:121
+msgid "Key"
+msgstr "Tom"
+
+#: pikaraoke/templates/home.html:130 pikaraoke/templates/home.html:160
+msgid "Next singer"
+msgstr "Próximo cantor"
+
+#: pikaraoke/templates/home.html:504
+msgid "Audio settings"
+msgstr "Ajustes de áudio"
+
+#: pikaraoke/templates/home.html:520
+msgid "Change key"
+msgstr "Mudar tonalidade"
+
+#: pikaraoke/templates/home.html:529
+msgid "Change"
+msgstr "Alterar"
+
+# auto-translated
+#: pikaraoke/templates/home.html:539 pikaraoke/templates/settings.html:545
+msgid "Microphones"
+msgstr "Microfones"
+
+#: pikaraoke/templates/home.html:560
+msgid "Join in to sing"
+msgstr "Entrar para cantar"
+
+#: pikaraoke/templates/home.html:594
+msgid "Restart song"
+msgstr "Reiniciar música"
+
+#: pikaraoke/templates/home.html:596
+msgid "Play/Pause"
+msgstr "Tocar/Pausar"
+
+#: pikaraoke/templates/home.html:598
+msgid "Stop current song"
+msgstr "Pular música atual"
+
+#: pikaraoke/templates/home.html:634
+msgid "Start"
+msgstr "Começar"
+
+#: pikaraoke/templates/home.html:660
+#, python-format
+msgid "Choose from %(count)s songs"
+msgstr "Escolher entre %(count)s músicas"
+
+#: pikaraoke/templates/home.html:665
+msgid "Add a song"
+msgstr "Adicionar música"
+
+#: pikaraoke/templates/home.html:673
+msgid "Next song"
+msgstr "Próxima música"
+
+#: pikaraoke/templates/info.html:23
+msgid "Copied"
+msgstr "Copiado!"
+
+#: pikaraoke/templates/info.html:54
+msgid "Scan the code or open this address to join in."
+msgstr "Escaneie o QR Code ou abra este endereço no celular para participar."
+
+#: pikaraoke/templates/info.html:65
+msgid "About"
+msgstr "Sobre"
+
+#: pikaraoke/templates/info.html:70
+#, python-brace-format
+msgid "PiKaraoke version {version}"
+msgstr "Palco Livre (motor v{version})"
+
+#: pikaraoke/templates/info.html:72
+msgid "Find PiKaraoke on GitHub"
+msgstr "Baseado em código aberto (GitHub)"
+
+#: pikaraoke/templates/info.html:81
+msgid "System Info"
+msgstr "Informação do Sistema"
+
+#: pikaraoke/templates/info.html:87
+msgid "Platform:"
+msgstr "Plataforma:"
+
+#: pikaraoke/templates/info.html:89
+msgid "OS Version:"
+msgstr "Versão do sistem:"
+
+#: pikaraoke/templates/info.html:91
+msgid "yt-dlp version:"
+msgstr "Versão do yt-dlp:"
+
+#: pikaraoke/templates/info.html:93
+msgid "JavaScript runtime:"
+msgstr "Motor JavaScript:"
+
+#: pikaraoke/templates/info.html:93
+msgid "none installed, some downloads will fail. Install Deno, Node.js, Bun or QuickJS"
+msgstr "nenhum instalado, alguns downloads podem falhar. Instale Node.js, Deno, Bun ou QuickJS"
+
+#: pikaraoke/templates/info.html:95
+msgid "FFmpeg version:"
+msgstr "Versão do FFmpeg"
+
+#: pikaraoke/templates/info.html:97
+msgid "Pikaraoke version:"
+msgstr "Versão do Palco Livre:"
+
+#: pikaraoke/templates/info.html:100
+msgid "Copy"
+msgstr "Copiar"
+
+#: pikaraoke/templates/info.html:104
+msgid "System stats"
+msgstr "Status do Sistema"
+
+# auto-translated
+#: pikaraoke/templates/info.html:107
+msgid "CPU:"
+msgstr "CPU:"
+
+# auto-translated
+#: pikaraoke/templates/info.html:107 pikaraoke/templates/info.html:109 pikaraoke/templates/info.html:111
+msgid "Loading..."
+msgstr "Carregando..."
+
+# auto-translated
+#: pikaraoke/templates/info.html:109
+msgid "Disk Usage:"
+msgstr "Uso de disco:"
+
+# auto-translated
+#: pikaraoke/templates/info.html:111
+msgid "Memory:"
+msgstr "Memória:"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:180 pikaraoke/templates/queue.html:182
+msgid "Preparing"
+msgstr "Preparando"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:184
+msgid "Downloading video"
+msgstr "Baixando vídeo"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:186
+msgid "Downloading audio"
+msgstr "Baixando áudio"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:188
+msgid "Merging"
+msgstr "Mesclando"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:190
+msgid "Complete"
+msgstr "Concluído"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:193 pikaraoke/templates/queue.html:276
+msgid "Retrying"
+msgstr "Tentando novamente"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:220
+msgid "ETA"
+msgstr "ETA"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:272
+msgid "Pending downloads"
+msgstr "Downloads pendentes"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:277
+msgid "Queued"
+msgstr "Na fila"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:289
+msgid "Download Errors"
+msgstr "Erros de download"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:301
+msgid "Failed"
+msgstr "Fracassado"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:302
+msgid "Retry"
+msgstr "Tentar novamente"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:303
+msgid "Dismiss"
+msgstr "Liberar"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:373
+msgid "Drag to reorder"
+msgstr "Arraste para reordenar"
+
+#: pikaraoke/templates/queue.html:421
+msgid "The queue is empty"
+msgstr "A fila está vazia"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:523
+msgid "Play"
+msgstr "Tocar"
+
+#: pikaraoke/templates/queue.html:525 pikaraoke/templates/queue.html:682
+msgid "Pause"
+msgstr "Pausando"
+
+#: pikaraoke/templates/queue.html:606 pikaraoke/templates/settings.html:599
+msgid "Autoplay"
+msgstr "Reprodução automática"
+
+#: pikaraoke/templates/queue.html:620
+msgid ""
+"Add <input id=\"randomNumberInput\" class=\"input mx-2 p-2\" pattern=\"\\d*\" maxlength=\"2\" value=\"3\" min=\"1\" "
+"max=\"99\" style=\"width: 42px\" /> random songs"
+msgstr ""
+"Adicionar <input id=\"randomNumberInput\" class=\"input mx-2 p-2\" pattern=\"\\d*\" maxlength=\"2\" value=\"3\" "
+"min=\"1\" max=\"99\" style=\"width: 40px\" /> músicas aleatórias"
+
+#: pikaraoke/templates/queue.html:624
+msgid "Clear all"
+msgstr "Limpar todos"
+
+#: pikaraoke/templates/queue.html:638
+msgid "Play now"
+msgstr "Tocar agora"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:642
+msgid "Play Next"
+msgstr "Tocar a seguir"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:642
+msgid "Move to Top"
+msgstr "Mover para o topo"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:646
+msgid "Move Up"
+msgstr "Subir"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:650
+msgid "Move Down"
+msgstr "Mover para baixo"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:654
+msgid "Move to Bottom"
+msgstr "Mover para baixo"
+
+# auto-translated
+#: pikaraoke/templates/partials/song_options_modal.html:26 pikaraoke/templates/queue.html:658
+#: pikaraoke/templates/sessions.html:43 pikaraoke/templates/sessions.html:627
+msgid "Rename"
+msgstr "Renomear"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:662
+msgid "Remove from Queue"
+msgstr "Remover da fila"
+
+# auto-translated
+#: pikaraoke/templates/queue.html:694
+msgid "Download queue"
+msgstr "Fila de download"
+
+# auto-translated
+#: pikaraoke/templates/rankings.html:29
+msgid "Show"
+msgstr "Mostrar"
+
+# auto-translated
+#: pikaraoke/templates/rankings.html:45
+msgid "Rank"
+msgstr "Classificação"
+
+# auto-translated
+#: pikaraoke/templates/rankings.html:48 pikaraoke/templates/sessions.html:665 pikaraoke/templates/singers.html:503
+msgid "Plays"
+msgstr "Peças"
+
+# auto-translated
+#: pikaraoke/templates/rankings.html:86
+msgid "Top songs"
+msgstr "Melhores músicas"
+
+#: pikaraoke/templates/rankings.html:140
+msgid "Top singers"
+msgstr "Cantores mais ativos"
+
+# auto-translated
+#: pikaraoke/templates/rankings.html:167
+msgid "Nobody has sung yet."
+msgstr "Ninguém cantou ainda."
+
+# auto-translated
+#: pikaraoke/templates/search.html:328
+msgid "Adding..."
+msgstr "Adicionando..."
+
+# auto-translated
+#: pikaraoke/templates/search.html:354 pikaraoke/templates/search.html:597
+msgid "In library"
+msgstr "Na biblioteca"
+
+# auto-translated
+#: pikaraoke/templates/search.html:491
+msgid "Add new songs from YouTube"
+msgstr "Adicione novas músicas do YouTube"
+
+# auto-translated
+#: pikaraoke/templates/search.html:505
+msgid "Search YouTube by title, artist..."
+msgstr "Pesquise no YouTube por título, artista..."
+
+#: pikaraoke/templates/search.html:511
+msgid "Search"
+msgstr "Busca"
+
+#: pikaraoke/templates/search.html:521
+msgid "Include non-karaoke matches"
+msgstr "Adicionar resultados não-karaoke"
+
+#: pikaraoke/templates/search.html:527
+msgid "Advanced"
+msgstr "Avançado"
+
+# auto-translated
+#: pikaraoke/templates/search.html:535
+msgid "Paste a YouTube url:"
+msgstr "Cole um URL do YouTube:"
+
+# auto-translated
+#: pikaraoke/templates/search.html:555 pikaraoke/templates/search.html:633
+msgid "Save for later"
+msgstr "Salvar para mais tarde"
+
+#: pikaraoke/templates/search.html:574
+#, python-format
+msgid ""
+"Searching YouTube for\n"
+"\t\t<small><i>'%(search_term)s'</i></small>"
+msgstr "Procurando no YouTube por <small><i>'%(search_term)s'</i></small>"
+
+# auto-translated
+#: pikaraoke/templates/search.html:581
+#, python-format
+msgid ""
+"Search results for\n"
+"\t\t\t<small><i>'%(search_string)s'</i></small>"
+msgstr ""
+"Resultados da pesquisa por\n"
+"\t\t\t<small><i>'%(search_string)s'</i></small>"
+
+# auto-translated
+#: pikaraoke/templates/search.html:647
+msgid "Preview unavailable for this video. Use the YouTube link on the result to watch it."
+msgstr "Visualização indisponível para este vídeo. Use o link do YouTube no resultado para assisti-lo."
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:35
+msgid "No active session"
+msgstr "Nenhuma sessão ativa"
+
+# auto-translated
+#: pikaraoke/templates/partials/session_filter.html:22 pikaraoke/templates/sessions.html:37
+#, python-brace-format
+msgid "Session {number}"
+msgstr "Sessão {number}"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:39
+msgid "Name this session:"
+msgstr "Nomeie esta sessão:"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:41
+msgid "Name to make active"
+msgstr "Nome para tornar ativo"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:45 pikaraoke/templates/sessions.html:716
+msgid "Delete session"
+msgstr "Excluir sessão"
+
+#: pikaraoke/templates/sessions.html:47
+#, python-brace-format
+msgid "Delete {session} and all of its plays?"
+msgstr "Excluir a sessão {session} e todas as músicas tocadas nela?"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:51 pikaraoke/templates/sessions.html:55 pikaraoke/templates/sessions.html:711
+msgid "Clear plays"
+msgstr "Jogadas claras"
+
+#: pikaraoke/templates/sessions.html:53
+#, python-brace-format
+msgid "Delete every play recorded in {session}? The session itself is kept."
+msgstr "Excluir todas as músicas registradas em {session}? A sessão em si será mantida."
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:57
+msgid "No sessions yet."
+msgstr "Nenhuma sessão ainda."
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:59
+msgid "Nobody has sung in this session."
+msgstr "Ninguém cantou nesta sessão."
+
+#: pikaraoke/templates/sessions.html:61
+msgid "Activate session"
+msgstr "Ativar sessão"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:63
+#, python-brace-format
+msgid "Make {session} the active session? New songs will be recorded against it."
+msgstr "Tornar {session} a sessão ativa? Novas músicas serão gravadas contra ele."
+
+#: pikaraoke/templates/sessions.html:65
+msgid "Activate"
+msgstr "Ativar"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:156
+msgid "Show who sang"
+msgstr "Mostre quem cantou"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:175
+msgid "Show these plays"
+msgstr "Mostre essas peças"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:601
+msgid "Current Session"
+msgstr "Sessão Atual"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:618
+msgid "Name this session..."
+msgstr "Dê um nome a esta sessão..."
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:624
+msgid "Start session"
+msgstr "Iniciar sessão"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:630 pikaraoke/templates/sessions.html:690
+msgid "End session"
+msgstr "Encerrar sessão"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:636
+msgid "Session History"
+msgstr "Histórico da sessão"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:645
+msgid "Hide auto-started"
+msgstr "Ocultar inicialização automática"
+
+# auto-translated
+#: pikaraoke/templates/partials/session_filter.html:14 pikaraoke/templates/sessions.html:661
+msgid "Session"
+msgstr "Sessão"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:663
+msgid "Started"
+msgstr "Iniciado"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:685
+msgid "Make active"
+msgstr "Tornar ativo"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:695
+msgid "Export CSV"
+msgstr "Exportar CSV"
+
+# auto-translated
+#: pikaraoke/templates/sessions.html:700
+msgid "Export list (text)"
+msgstr "Lista de exportação (texto)"
+
+#: pikaraoke/templates/settings.html:74
+msgid "Quit PiKaraoke"
+msgstr "Sair do Palco Livre"
+
+#: pikaraoke/templates/settings.html:76
+msgid "Are you sure you want to quit?"
+msgstr "Tem certeza que deseja sair?"
+
+#: pikaraoke/templates/settings.html:78
+msgid "Quit"
+msgstr "Sair"
+
+#: pikaraoke/templates/settings.html:89 pikaraoke/templates/settings.html:93
+msgid "Shut down"
+msgstr "Desligar"
+
+#: pikaraoke/templates/settings.html:91
+msgid "Are you sure you want to shut down?"
+msgstr "Tem certeza que deseja desligar?"
+
+#: pikaraoke/templates/settings.html:104 pikaraoke/templates/settings.html:875
+msgid "Reset settings"
+msgstr "Restaurar padrões"
+
+#: pikaraoke/templates/settings.html:106
+msgid "Are you sure you want to reset all settings to their defaults?"
+msgstr "Tem certeza que deseja restaurar todas as configurações para o padrão?"
+
+#: pikaraoke/templates/settings.html:109 pikaraoke/templates/settings.html:868
+msgid "Reset"
+msgstr "Restaurar"
+
+#: pikaraoke/templates/settings.html:129 pikaraoke/templates/settings.html:133
+msgid "Reboot"
+msgstr "Reiniciar"
+
+#: pikaraoke/templates/settings.html:131
+msgid "Are you sure you want to reboot?"
+msgstr "Tem certeza que deseja reiniciar?"
+
+#: pikaraoke/templates/settings.html:144 pikaraoke/templates/settings.html:800
+msgid "Update yt-dlp"
+msgstr "Atualizar yt-dlp"
+
+#: pikaraoke/templates/settings.html:146
+msgid "Are you sure you want to update yt-dlp right now? Current and pending downloads may fail."
+msgstr "Tem certeza que quer atualizar o yt-dlp agora? Downloads em execução e pendentes podem falhar."
+
+#: pikaraoke/templates/settings.html:148
+msgid "Update"
+msgstr "Atualizar"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:158 pikaraoke/templates/settings.html:164 pikaraoke/templates/settings.html:853
+msgid "Clear password"
+msgstr "Limpar senha"
+
+#: pikaraoke/templates/settings.html:160
+msgid "Remove the administrator password?"
+msgstr "Remover a senha de administrador?"
+
+#: pikaraoke/templates/settings.html:162
+msgid "Everyone on the network becomes an admin, with full access to player controls, song editing and shutdown."
+msgstr "Todos na rede Wi-Fi passarão a ter acesso de administrador (controle do player, edição de músicas e desligamento)."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:232 pikaraoke/templates/settings.html:550
+msgid "No microphones detected. Connect a USB or Bluetooth mic and click Refresh."
+msgstr "Nenhum microfone detectado. Conecte um microfone USB ou Bluetooth e clique em Atualizar."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:298
+msgid "Scanning..."
+msgstr "Digitalizando..."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:300 pikaraoke/templates/settings.html:571
+msgid "Refresh"
+msgstr "Atualizar"
+
+#: pikaraoke/templates/settings.html:336
+msgid "Delete all history"
+msgstr "Apagar todo o histórico"
+
+#: pikaraoke/templates/settings.html:338
+msgid "Delete ALL play history - every session and every play, for good?"
+msgstr "Apagar TODO o histórico de músicas — todas as sessões e apresentações para sempre?"
+
+#: pikaraoke/templates/settings.html:341
+msgid "Delete all"
+msgstr "Apagar tudo"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:350
+msgid "Play history erased"
+msgstr "Histórico de músicas apagado"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:364
+msgid "Library sync complete"
+msgstr "Sincronização da biblioteca concluída"
+
+#: pikaraoke/templates/settings.html:377 pikaraoke/templates/settings.html:826
+msgid "Admin"
+msgstr "Administração"
+
+#: pikaraoke/templates/settings.html:382
+msgid "Enter the administrator password"
+msgstr "Digite a senha de administrador"
+
+#: pikaraoke/templates/settings.html:390
+msgid "Login"
+msgstr "Login"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:395
+msgid "Forgotten it? Restart PiKaraoke with --admin-password to set a new one."
+msgstr "Esqueceu a senha? Reinicie o Palco Livre com --admin-password para definir uma nova."
+
+#: pikaraoke/templates/settings.html:407
+msgid "Splash screen"
+msgstr "Tela da TV"
+
+#: pikaraoke/templates/settings.html:409
+msgid "Logo, clock, screensaver and overlays"
+msgstr "Logo, relógio, protetor de tela e sobreposições"
+
+#: pikaraoke/templates/settings.html:414
+msgid "Hide the URL"
+msgstr "Ocultar endereço (URL)"
+
+#: pikaraoke/templates/settings.html:418
+msgid "Hide the QR code"
+msgstr "Ocultar QR Code"
+
+#: pikaraoke/templates/settings.html:422
+msgid "Hide the session name"
+msgstr "Ocultar nome da sessão"
+
+#: pikaraoke/templates/settings.html:426
+msgid "Hide the logo"
+msgstr "Ocultar logo"
+
+#: pikaraoke/templates/settings.html:431
+msgid "Hide all overlays"
+msgstr "Ocultar todas as sobreposições"
+
+#: pikaraoke/templates/settings.html:432
+msgid "Now playing, up next and the QR code."
+msgstr "Tocando agora, próxima música e QR Code."
+
+#: pikaraoke/templates/settings.html:437
+msgid "Hide notifications"
+msgstr "Ocultar notificações"
+
+#: pikaraoke/templates/settings.html:441
+msgid "Show the clock"
+msgstr "Mostrar relógio"
+
+#: pikaraoke/templates/settings.html:446
+msgid "Screensaver after (seconds)"
+msgstr "Protetor de tela após (segundos)"
+
+#: pikaraoke/templates/settings.html:447
+msgid "0 turns it off."
+msgstr "0 desativa."
+
+#: pikaraoke/templates/settings.html:453
+msgid "Size of the overlays"
+msgstr "Tamanho das sobreposições"
+
+#: pikaraoke/templates/settings.html:454
+msgid "1 is normal size, 1.5 suits a large TV."
+msgstr "1 é o tamanho normal; 1.5 fica ideal em TVs grandes."
+
+#: pikaraoke/templates/settings.html:465
+msgid "Background music and video"
+msgstr "Música e vídeo de fundo"
+
+#: pikaraoke/templates/settings.html:467
+msgid "Idle-time music, video and volume"
+msgstr "Música ambiente, vídeo de fundo e volume"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:472
+msgid "Disable background music"
+msgstr "Desativar música de fundo"
+
+#: pikaraoke/templates/settings.html:476
+msgid "Disable background video"
+msgstr "Desativar vídeo de fundo"
+
+#: pikaraoke/templates/settings.html:481
+msgid "Background music volume"
+msgstr "Volume da música ambiente"
+
+#: pikaraoke/templates/settings.html:482 pikaraoke/templates/settings.html:502
+msgid "0 to 100."
+msgstr "0 a 100."
+
+#: pikaraoke/templates/settings.html:493
+msgid "Playback and audio"
+msgstr "Reprodução e áudio"
+
+#: pikaraoke/templates/settings.html:495
+msgid "Volume, next-song delay, transcoding and mics"
+msgstr "Volume, intervalo entre músicas, conversão e microfones"
+
+#: pikaraoke/templates/settings.html:501
+msgid "Default volume"
+msgstr "Volume padrão"
+
+#: pikaraoke/templates/settings.html:507
+msgid "Delay before the next song (seconds)"
+msgstr "Pausa antes da próxima música (segundos)"
+
+#: pikaraoke/templates/settings.html:511
+msgid "Normalize audio volume"
+msgstr "Normalizar volume de audio"
+
+#: pikaraoke/templates/settings.html:516
+msgid "Transcode fully before playing"
+msgstr "Converter totalmente antes de tocar"
+
+#: pikaraoke/templates/settings.html:517
+msgid "Better browser compatibility, slower starts. Ignores the buffer size."
+msgstr "Melhor compatibilidade com navegadores, início mais lento. Ignora o tamanho do buffer."
+
+#: pikaraoke/templates/settings.html:523
+msgid "Buffer size (kilobytes)"
+msgstr "Tamanho do buffer (kilobytes)"
+
+#: pikaraoke/templates/settings.html:524
+msgid "How much of a video is transcoded before it is sent to the screen."
+msgstr "Quanto do vídeo é convertido antes de começar a aparecer na tela."
+
+#: pikaraoke/templates/settings.html:530
+msgid "Audio delay (seconds)"
+msgstr "Atraso de áudio (segundos)"
+
+#: pikaraoke/templates/settings.html:531
+msgid "Negative plays the audio earlier, positive later."
+msgstr "Negativo adianta o áudio; positivo atrasa."
+
+#: pikaraoke/templates/settings.html:537
+msgid "Enable CDG pixel scaling"
+msgstr "Ativar nitidez de pixels para CDG"
+
+#: pikaraoke/templates/settings.html:538
+msgid "Crisper visuals for CDG files, may increase CPU usage."
+msgstr "Visual mais nítido para arquivos CDG (pode usar um pouco mais de CPU)."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:547
+msgid "Microphones detected on the server. Audio is routed directly to speakers."
+msgstr "Microfones detectados no servidor. O áudio é roteado diretamente para os alto-falantes."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:555
+msgid "Latency"
+msgstr "Latência"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:563
+msgid "Echo cancellation"
+msgstr "Cancelamento de eco"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:565
+msgid "Experimental"
+msgstr "Experimental"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:566
+msgid "(reduces feedback, adds latency)"
+msgstr "(reduz feedback, adiciona latência)"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:574
+msgid "Microphone support is unavailable. Required audio tools are not installed."
+msgstr "O suporte para microfone não está disponível. As ferramentas de áudio necessárias não estão instaladas."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:577
+msgid "On Linux / Raspberry Pi, install it with:"
+msgstr "No Linux/Raspberry Pi, instale-o com:"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:579
+msgid "and restart PiKaraoke."
+msgstr "e reinicie o Palco Livre."
+
+#: pikaraoke/templates/settings.html:593
+msgid "Autoplay, songs per singer and fair queue"
+msgstr "Reprodução automática, limite por cantor e fila justa"
+
+#: pikaraoke/templates/settings.html:600
+msgid "Play the next song automatically."
+msgstr "Tocar a próxima música da fila automaticamente."
+
+#: pikaraoke/templates/settings.html:606
+msgid "Songs per singer"
+msgstr "Músicas por cantor na fila"
+
+#: pikaraoke/templates/settings.html:607
+msgid "0 for no limit."
+msgstr "0 para ilimitado."
+
+#: pikaraoke/templates/settings.html:613
+msgid "Enable fair queue"
+msgstr "Ativar fila justa"
+
+#: pikaraoke/templates/settings.html:614
+msgid "Round-robin: singers take turns."
+msgstr "Rodízio justo: os cantores se alternam na fila."
+
+#: pikaraoke/templates/settings.html:625
+msgid "Scoring"
+msgstr "Pontuação"
+
+#: pikaraoke/templates/settings.html:627
+msgid "The score screen and its phrases"
+msgstr "Tela de pontuação e frases personalizadas"
+
+#: pikaraoke/templates/settings.html:632
+msgid "Disable the score screen after each song"
+msgstr "Desativar tela de pontuaçãoa após cada música"
+
+#: pikaraoke/templates/settings.html:637
+msgid "Add one phrase per line in each box and hit save."
+msgstr "Adicione uma frase por linha em cada caixa e clique em salvar."
+
+#: pikaraoke/templates/settings.html:639
+msgid "LOW Score Phrases (score < 30)"
+msgstr "Frases para notas BAIXAS (nota < 30)"
+
+#: pikaraoke/templates/settings.html:641
+msgid "Could be better..."
+msgstr "Poderia ser melhor..."
+
+#: pikaraoke/templates/settings.html:643
+msgid "MID Score Phrases (30 <= score < 60)"
+msgstr "Frases para Nota Média (30 a 59)"
+
+#: pikaraoke/templates/settings.html:645
+msgid "That was ok..."
+msgstr "Foi legalzinho..."
+
+#: pikaraoke/templates/settings.html:647
+msgid "HIGH Score Phrases (60 <= score)"
+msgstr "Frases para Nota Alta (60 a 100)"
+
+#: pikaraoke/templates/settings.html:649
+msgid "Wonderful..."
+msgstr "Espetacular! Que voz..."
+
+#: pikaraoke/templates/settings.html:651
+msgid "Save phrases"
+msgstr "Salvar frases"
+
+#: pikaraoke/templates/settings.html:660
+msgid "Song display and downloading"
+msgstr "Exibição e download de músicas"
+
+#: pikaraoke/templates/settings.html:662
+msgid "Download quality, title cleanup and the Songs page"
+msgstr "Qualidade de download, limpeza de títulos e lista de músicas"
+
+#: pikaraoke/templates/settings.html:667
+msgid "Download high quality videos"
+msgstr "Baixar videos em alta qualidade"
+
+#: pikaraoke/templates/settings.html:672
+msgid "Enable folder browsing"
+msgstr "Ativar navegação por pastas"
+
+#: pikaraoke/templates/settings.html:673
+msgid "Adds a Folders view to the Songs page when the library has subfolders."
+msgstr "Adiciona visualização por Pastas na página Músicas quando houver subpastas."
+
+#: pikaraoke/templates/settings.html:678
+msgid "Songs per page"
+msgstr "Músicas por página"
+
+#: pikaraoke/templates/settings.html:689
+msgid "Enable automatic YouTube title cleanup"
+msgstr "Limpar títulos do YouTube automaticamente"
+
+#: pikaraoke/templates/settings.html:690
+msgid "Strips noise words like \"Karaoke Version HD\"."
+msgstr "Remove termos extras como \"Karaoke Version HD\"."
+
+#: pikaraoke/templates/settings.html:705
+msgid "Database"
+msgstr "Banco de dados"
+
+#: pikaraoke/templates/settings.html:708
+msgid "The song database and its upkeep"
+msgstr "Banco de músicas e manutenção"
+
+#: pikaraoke/templates/settings.html:715
+msgid "Songs in database:"
+msgstr "Músicas no banco:"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:717
+msgid "Reconciles the library with the song directory in the background."
+msgstr "Reconcilia a biblioteca com o diretório de músicas em segundo plano."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:720
+msgid "Sync Now"
+msgstr "Sincronizar agora"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:723
+msgid "Order of iTunes suggested song names"
+msgstr "Ordem dos nomes das músicas sugeridas pelo iTunes"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:727
+msgid "Artist - Title"
+msgstr "Artista - Título"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:729
+msgid "Title - Artist"
+msgstr "Título - Artista"
+
+#: pikaraoke/templates/settings.html:750
+msgid "System"
+msgstr "Sistema"
+
+#: pikaraoke/templates/settings.html:752
+msgid "Language, keep-awake and yt-dlp updates"
+msgstr "Idioma, manter tela ativa e atualizações do yt-dlp"
+
+#: pikaraoke/templates/settings.html:757
+msgid "Language"
+msgstr "Idioma"
+
+# auto-translated
+#: pikaraoke/templates/settings.html:769
+msgid "Keep the server awake: unavailable in a container. Disable sleep on the host."
+msgstr "Mantenha o servidor ativo: indisponível em um contêiner. Desative a suspensão no host."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:771
+msgid "Keep the server awake: needs systemd-inhibit (Linux) or caffeinate (macOS)."
+msgstr "Mantenha o servidor ativo: precisa de inibição do systemd (Linux) ou cafeína (macOS)."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:773
+msgid "Keep the server awake: not supported on this platform."
+msgstr "Mantenha o servidor ativo: não é compatível com esta plataforma."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:778
+msgid "Keep the server awake while PiKaraoke is running"
+msgstr "Manter o computador acordado enquanto o Palco Livre estiver aberto"
+
+#: pikaraoke/templates/settings.html:787
+msgid "YT-DLP update"
+msgstr "Atualização do YT-DLP"
+
+#: pikaraoke/templates/settings.html:789
+#, python-format
+msgid ""
+"\n"
+"\t\t\t\t\t\tIf downloads or searches stopped working, updating yt-dlp will probably fix it.<br/>\n"
+"\t\t\t\t\t\tThe current installed version is: \"%(youtubedl_version)s\".\n"
+"\t\t\t\t\t"
+msgstr ""
+"\n"
+"\t\t\t\t\t\tSe os downloads ou buscas pararem de funcionar, a atualização do yt-dlpprovavelmente irá "
+"consertá-lo.<br/>\n"
+"\t\t\t\t\t\tA versão instalada atual é: \"%(youtubedl_version)s\".\n"
+"\t\t\t\t\t"
+
+#: pikaraoke/templates/settings.html:794
+msgid ""
+"* This update link above may fail if you don't have proper file permissions.\n"
+"\t\t\t\t\t\t\tCheck the pikaraoke log for errors."
+msgstr ""
+"* O botão de atualização acima pode falhar se não houver permissão de escrita.\n"
+"\t\t\t\t\t\t\tVerifique o log do Palco Livre em caso de erro."
+
+#: pikaraoke/templates/settings.html:807 pikaraoke/templates/settings.html:816
+msgid "Expand Raspberry Pi filesystem"
+msgstr "Expandir sistema de arquivos do Raspberry Pi"
+
+#: pikaraoke/templates/settings.html:809
+msgid ""
+"If you just installed the pre-built pikaraoke pi image and your SD card is larger than 4GB,\n"
+"\t\t\t\t\t\t\tyou may want to expand the filesystem to utilize the remaining space. You only need to do this once.\n"
+"\t\t\t\t\t\t\tThis will reboot the system."
+msgstr ""
+"Se estiver rodando em um Raspberry Pi com cartão SD maior que 4GB, você pode expandir o sistema de arquivos para usar"
+" todo o espaço. Isso reiniciará o sistema."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:832
+msgid "Change the administrator password. Every other device will need to log in again."
+msgstr "Altere a senha do administrador. Todos os outros dispositivos precisarão fazer login novamente."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:835
+msgid ""
+"Everyone on the network is an admin. Set a password to keep the player controls, song editing and shutdown to "
+"yourself."
+msgstr ""
+"Todos na rede são administradores. Defina uma senha para manter os controles do player, a edição de músicas e o "
+"desligamento para você."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:844
+msgid "Save password"
+msgstr "Salvar senha"
+
+#: pikaraoke/templates/settings.html:873
+msgid "Returns every setting to its default."
+msgstr "Restaura todas as configurações para os valores originais."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:879
+msgid "Deletes every session and every play on record. This cannot be undone."
+msgstr "Exclui todas as sessões e todas as jogadas registradas. Isto não pode ser desfeito."
+
+# auto-translated
+#: pikaraoke/templates/settings.html:881
+msgid "Reset all history"
+msgstr "Redefinir todo o histórico"
+
+#: pikaraoke/templates/settings.html:889
+msgid "Shutdown"
+msgstr "Desligar"
+
+#: pikaraoke/templates/settings.html:895
+msgid "Don't just pull the plug! Always shut down your server properly to avoid data corruption."
+msgstr "Não puxe o plugue da tomada! Sempre desligue o servidor corretamente para evitar dados corrompidos."
+
+#: pikaraoke/templates/settings.html:902
+msgid "Quit Pikaraoke"
+msgstr "Sair do Palco Livre"
+
+#: pikaraoke/templates/settings.html:906
+msgid "Reboot System"
+msgstr "Reiniciar sistema"
+
+#: pikaraoke/templates/settings.html:909
+msgid "Shutdown System"
+msgstr "Desligar sistema"
+
+#: pikaraoke/templates/singers.html:35
+msgid "No singers yet."
+msgstr "Nenhum cantor registrado ainda."
+
+#: pikaraoke/templates/singers.html:37
+#, python-brace-format
+msgid "{count} selected"
+msgstr "{count} selecionado(s)"
+
+#: pikaraoke/templates/singers.html:39
+#, python-brace-format
+msgid "merged into {name}"
+msgstr "mesclado com {name}"
+
+#: pikaraoke/templates/singers.html:41
+#, python-brace-format
+msgid "{count} play"
+msgstr "{count} música"
+
+#: pikaraoke/templates/singers.html:43
+#, python-brace-format
+msgid "{count} plays"
+msgstr "{count} músicas"
+
+#: pikaraoke/templates/singers.html:45
+msgid "Delete singers"
+msgstr "Excluir cantores"
+
+#: pikaraoke/templates/singers.html:47
+#, python-brace-format
+msgid "Delete {count} singer(s)?"
+msgstr "Excluir {count} cantor(es)?"
+
+#: pikaraoke/templates/singers.html:49
+#, python-brace-format
+msgid "Delete {count} singer(s) and their {plays} play(s)?"
+msgstr "Excluir {count} cantor(es) e suas {plays} música(s) no histórico?"
+
+#: pikaraoke/templates/singers.html:55
+msgid "Nothing deleted: those singers were no longer there."
+msgstr "Nada excluído: esses cantores não existem mais."
+
+#: pikaraoke/templates/singers.html:57
+#, python-brace-format
+msgid "Deleted {deleted} of {requested}; the rest were no longer there."
+msgstr "{deleted} de {requested} excluído(s); o restante não existia mais."
+
+#: pikaraoke/templates/singers.html:59
+#, python-brace-format
+msgid "{loser} will be merged into {survivor}"
+msgstr "{loser} será mesclado com {survivor}"
+
+#: pikaraoke/templates/singers.html:464
+msgid "Hide merged"
+msgstr "Ocultar mesclados"
+
+#: pikaraoke/templates/singers.html:470 pikaraoke/templates/singers.html:472 pikaraoke/templates/singers.html:539
+msgid "Merge"
+msgstr "Mesclar"
+
+#: pikaraoke/templates/singers.html:495
+msgid "Select singers to merge or delete"
+msgstr "Selecione cantores para mesclar ou excluir"
+
+#: pikaraoke/templates/singers.html:505
+msgid "Added"
+msgstr "Adicionado"
+
+#: pikaraoke/templates/singers.html:517
+msgid "Merge singers"
+msgstr "Mesclar cantores"
+
+#: pikaraoke/templates/singers.html:521
+msgid "Everything moves onto the name you keep."
+msgstr "Todo o histórico e favoritos passam para o nome mantido."
+
+# auto-translated
+#: pikaraoke/templates/splash.html:24
+msgid "Connection lost. Is the server still running?"
+msgstr "Conexão perdida. O servidor ainda está em execução?"
+
+# auto-translated
+#: pikaraoke/templates/splash.html:25
+msgid ""
+"This browser is not fully supported. You may experience streaming issues. Please use Chrome/Safari/Firefox/Edge for "
+"best results."
+msgstr ""
+"Este navegador não é totalmente compatível. Você pode enfrentar problemas de streaming. Use "
+"Chrome/Safari/Firefox/Edge para obter melhores resultados."
+
+#: pikaraoke/templates/splash.html:95
+msgid "Up next:"
+msgstr "A seguir:"
+
+#: pikaraoke/templates/splash.html:102
+msgid "Next singer:"
+msgstr "Próximo cantor:"
+
+#: pikaraoke/templates/splash.html:122
+msgid "Your Score"
+msgstr "Sua nota"
+
+#: pikaraoke/templates/splash.html:153
+msgid ""
+"Due to limitations with browser permissions, you must interact\n"
+"      with the page once before it allows autoplay of videos. Pikaraoke will not\n"
+"      play otherwise. Click the button below to\n"
+"      <a onClick=\"handleConfirmation()\">confirm</a>."
+msgstr ""
+"Por limitações do navegador, clique uma vez na tela para liberar o som e a reprodução automática dos vídeos. Caso "
+"contrário, o Palco Livre não conseguirá tocar. Clique no botão abaixo para <a "
+"onClick=\"handleConfirmation()\">confirmar</a>."
+
+#: pikaraoke/templates/splash.html:166
+msgid "Confirm"
+msgstr "Confirmar"
+
+#: pikaraoke/templates/partials/browse_results.html:10
+msgid "No favourites yet. Tap the star on a song to add it."
+msgstr "Nenhum favorito ainda. Toque na estrela de uma música para salvar aqui."
+
+#: pikaraoke/templates/partials/browse_results.html:42 pikaraoke/templates/partials/browse_results.html:43
+msgid "Favourite"
+msgstr "Favoritar"
+
+# auto-translated
+#: pikaraoke/templates/partials/pager.html:32 pikaraoke/templates/partials/pager.html:63
+msgid "Previous page"
+msgstr "Página anterior"
+
+# auto-translated
+#: pikaraoke/templates/partials/pager.html:34 pikaraoke/templates/partials/pager.html:67
+msgid "Next page"
+msgstr "Próxima página"
+
+# auto-translated
+#: pikaraoke/templates/partials/pager.html:39 pikaraoke/templates/partials/pager.html:82
+#, python-brace-format
+msgid "{start}-{end} of {total}"
+msgstr "{start}-{end} de {total}"
+
+# auto-translated
+#: pikaraoke/templates/partials/pager.html:44
+msgid "Per page"
+msgstr "Por página"
+
+# auto-translated
+#: pikaraoke/templates/partials/session_filter.html:18
+msgid "All sessions"
+msgstr "Todas as sessões"
+
+# auto-translated
+#: pikaraoke/templates/partials/singer_field.html:14
+msgid "Queue for singer"
+msgstr "Fila para cantor"
+
+# auto-translated
+#: pikaraoke/templates/partials/singer_field.html:21
+msgid "Name of the singer"
+msgstr "Nome do cantor"
+
+# auto-translated
+#: pikaraoke/templates/partials/singer_field.html:35
+msgid "Start a session to queue for singers"
+msgstr "Inicie uma sessão para fazer fila para cantores"
+
+#~ msgid "You don't have permission to update yt-dlp"
+#~ msgstr "Você não tem permissão para atualizar o yt-dlp"
+
+#~ msgid "You don't have permission to quit"
+#~ msgstr "Você não tem permissão para sair"
+
+#~ msgid "You don't have permission to shut down"
+#~ msgstr "Você não tem permissão para sair"
+
+#~ msgid "You don't have permission to Reboot"
+#~ msgstr "Você não tem permissão para reiniciar o sistema"
+
+#~ msgid "You don't have permission to resize the filesystem"
+#~ msgstr "Você não tem permissão para redimensionar o sistema de arquivos"
+
+# auto-translated
+#~ msgid "You don't have permission to change the admin password"
+#~ msgstr "Você não tem permissão para alterar a senha do administrador"
+
+# auto-translated
+#~ msgid "You don't have permission to delete songs"
+#~ msgstr "Você não tem permissão para excluir músicas"
+
+# auto-translated
+#~ msgid "You don't have permission to rename songs"
+#~ msgstr "Você não tem permissão para renomear músicas"
+
+#~ msgid "You don't have permission to change preferences"
+#~ msgstr "Você não tem permissão para alterar as preferências"
+
+#~ msgid "You don't have permission to clear preferences"
+#~ msgstr "Você não tem permissão para limpar as preferências"
+
+# auto-translated
+#~ msgid "You don't have permission to add random songs"
+#~ msgstr "Você não tem permissão para adicionar músicas aleatórias"
+
+#~ msgid "Added %s random tracks"
+#~ msgstr "Adicionadas %s músicas aleatórias"
+
+# auto-translated
+#~ msgid "Unauthorized"
+#~ msgstr "Não autorizado"
+
+#~ msgid "Cleared the queue!"
+#~ msgstr "Fila limpa!"
+
+# auto-translated
+#~ msgid "Moved to top of queue"
+#~ msgstr "Movido para o topo da fila"
+
+# auto-translated
+#~ msgid "Moved to bottom of queue"
+#~ msgstr "Movido para o final da fila"
+
+#~ msgid "Moved up in queue"
+#~ msgstr "Movida para cima na fila"
+
+#~ msgid "Moved down in queue"
+#~ msgstr "Movida para baixo na fila"
+
+#~ msgid "Deleted from queue"
+#~ msgstr "Removida da fila"
+
+# auto-translated
+#~ msgid "Error moving to top of queue"
+#~ msgstr "Erro ao mover para o topo da fila"
+
+# auto-translated
+#~ msgid "Error moving to bottom of queue"
+#~ msgstr "Erro ao mover para o final da fila"
+
+#~ msgid "Error moving up in queue"
+#~ msgstr "Erro ao mover para cima na fila"
+
+#~ msgid "Error moving down in queue"
+#~ msgstr "Erro ao mover para baixo na fila"
+
+#~ msgid "Error deleting from queue"
+#~ msgstr "Erro ao remover da fila"
+
+# auto-translated
+#~ msgid "You don't have permission to view this page"
+#~ msgstr "Você não tem permissão para visualizar esta página"
+
+# auto-translated
+#~ msgid "Do you want to change the name of the person using this device? This will show up on queued songs. Current: {name}"
+#~ msgstr "Deseja alterar o nome da pessoa que usa este dispositivo? Isso aparecerá nas músicas na fila. Atual: {name}"
+
+# auto-translated
+#~ msgid "Are you sure you want to clear the ENTIRE queue? Type ok to continue"
+#~ msgstr "Tem certeza de que deseja limpar TODA a fila? Digite ok para continuar"
+
+#~ msgid "Are you sure you want to delete this song from the library?"
+#~ msgstr "Tem certeza que quer excluir esta música da biblioteca?"
+
+#~ msgid "Please enter your name. This will show up next to the songs you queue up from this device."
+#~ msgstr "Por favor digite seu nome. Irá aparecer ao lado das músicas em “a seguir” no dispositivo."
+
+#~ msgid ""
+#~ "The loading process may take a few seconds, as the song titles are compared online. Loading time may vary\n"
+#~ "\tbased on your internet connection."
+#~ msgstr ""
+#~ "O carregamento pode levar alguns segundos, pois os títulos "
+#~ "das músicas são comparados online. O tempo de carregamento "
+#~ "pode variar\n"
+#~ "\tde acordo com a sua conexão com a internet."
+
+#~ msgid ""
+#~ "Showing all\n"
+#~ "\tsongs"
+#~ msgstr ""
+#~ "Mostrando todas as\n"
+#~ "\tmúsicas"
+
+#~ msgid "Show only songs to rename"
+#~ msgstr "Mostrar somente músicas para renomear"
+
+#~ msgid ""
+#~ "Showing only songs\n"
+#~ "\tto rename"
+#~ msgstr ""
+#~ "Mostrando somente músicas\n"
+#~ "\tpara renomear"
+
+# auto-translated
+#~ msgid "Sort Alphabetically"
+#~ msgstr "Classificar em ordem alfabética"
+
+# auto-translated
+#~ msgid "Sort by Date"
+#~ msgstr "Classificar por data"
+
+# auto-translated
+#~ msgid "Show all performers"
+#~ msgstr "Mostrar todos os artistas"
+
+#~ msgid "Nothing is playing right now."
+#~ msgstr "Nada está sendo tocado no momento."
+
+#~ msgid "No song is queued."
+#~ msgstr "Nenhuma música na fila."
+
+#~ msgid "Are you sure you want to skip this track? If you didn't add this song, ask permission first!"
+#~ msgstr "Tem certeza que quer pular esta música? Se não foi você que adicionou, peça permissão primeiro!"
+
+#~ msgid "Next Song"
+#~ msgstr "Próxima música"
+
+#~ msgid "Player Control"
+#~ msgstr "Controles do Player"
+
+#~ msgid "Restart Song"
+#~ msgstr "Reiniciar Música"
+
+#~ msgid "Stop Current Song"
+#~ msgstr "Parar música atual"
+
+#~ msgid "Change Key"
+#~ msgstr "Mudar tom"
+
+#~ msgid "Are you sure you want to clear your preferences?"
+#~ msgstr "Tem certeza que deseja limpar suas preferências?"
+
+# auto-translated
+#~ msgid "Delete ALL play history - every session and every play, for good? Type \"ok\" to continue."
+#~ msgstr "Excluir TODO o histórico de jogos - todas as sessões e todas as jogadas, para sempre? Digite \"ok\" para continuar."
+
+#~ msgid "URL of %(site_title)s:"
+#~ msgstr "URL do %(site_title)s:"
+
+#~ msgid "Handy URL QR code to share with a pal:"
+#~ msgstr "QR code da URL para compartilhar com um amigo:"
+
+# auto-translated
+#~ msgid "Song Library"
+#~ msgstr "Biblioteca de músicas"
+
+# auto-translated
+#~ msgid "Library"
+#~ msgstr "Biblioteca"
+
+# auto-translated
+#~ msgid "Songs in library:"
+#~ msgstr "Músicas na biblioteca:"
+
+# auto-translated
+#~ msgid "Renaming"
+#~ msgstr "Renomeando"
+
+#~ msgid "User Preferences"
+#~ msgstr "Preferências de usuário"
+
+#~ msgid "Splash screen settings"
+#~ msgstr "Configurações da tela de apresentação"
+
+# auto-translated
+#~ msgid "Show splash clock"
+#~ msgstr "Mostrar relógio inicial"
+
+#~ msgid "Hide the URL and QR code"
+#~ msgstr "Ocultar URL e QR code"
+
+# auto-translated
+#~ msgid "Hide the logo on the splash screen"
+#~ msgstr "Ocultar o logotipo na tela inicial"
+
+# auto-translated
+#~ msgid "Hide the session name on the splash screen"
+#~ msgstr "Oculte o nome da sessão na tela inicial"
+
+#~ msgid "Hide all overlays, including now playing, up next, and QR code"
+#~ msgstr "Ocultar todas as sobreposições, incluindo 'tocando agora', 'a seguir' e QR code"
+
+#~ msgid "Default volume of the videos (min 0, max 100)"
+#~ msgstr "Volume padrão dos videos (min 0, max 100)"
+
+#~ msgid "Volume of the background music (min 0, max 100)"
+#~ msgstr "Volume da música de fundo (min 0, max 100)"
+
+#~ msgid "The amount of idle time in seconds before the screen saver activates. Set to 0 to disable it."
+#~ msgstr "Tempo de inatividade em segundos antes de ativar a proteção de tela. Defina 0 para desabilitar."
+
+#~ msgid "The delay in seconds before starting the next song"
+#~ msgstr "Tempo de espera em segundos antes de iniciar a próxima música"
+
+# auto-translated
+#~ msgid "Audio"
+#~ msgstr "Áudio"
+
+#~ msgid "Score phrases"
+#~ msgstr "Frases das pontuações"
+
+#~ msgid "MID Score Phrases (30 > score < 60)"
+#~ msgstr "Frases para notas MÉDIAS (30 > nota < 30)"
+
+#~ msgid "HIGH Score Phrases (60 < score)"
+#~ msgstr "Frases para notas ALTAS (60 < score)"
+
+#~ msgid "Wonderfull..."
+#~ msgstr "Maravilhoso..."
+
+#~ msgid "Language settings"
+#~ msgstr "Configurações de idioma"
+
+#~ msgid "Preferred language (requires restart)"
+#~ msgstr "Idioma preferido (requer reinicialização)"
+
+#~ msgid "Server settings"
+#~ msgstr "Configurações do servidor"
+
+#~ msgid ""
+#~ "Transcode video completely before playing (better browser compatibility,"
+#~ " slower starts). Buffer size will be ignored.*"
+#~ msgstr ""
+#~ "Transcodificar o vídeo completamente antes de reproduzir (melhor "
+#~ "compatibilidade com navegadores, início mais lento). O tamanho do"
+#~ " buffer será ignorado.*"
+
+#~ msgid "Enable CDG pixel scaling (crisper visuals for CDG files, may increase CPU usage)"
+#~ msgstr "Ativar o dimensionamento de pixels CDG (visuais mais nítidos para arquivos CDG, pode aumentar o uso da CPU)"
+
+# auto-translated
+#~ msgid "Enable automatic YouTube title cleanup (strips noise words like \"Karaoke Version HD\")"
+#~ msgstr "Ative a limpeza automática de títulos do YouTube (remove palavras barulhentas como \"Karaokê Versão HD\")"
+
+# auto-translated
+#~ msgid "Enable folder browsing (adds a Folders view to the Songs page when the library has subfolders)"
+#~ msgstr ""
+#~ "Ativar navegação em pastas (adiciona uma visualização de pastas"
+#~ " à página Músicas quando a biblioteca tiver subpastas)"
+
+#~ msgid "Fix the audio and video synchronization in seconds (negative = advances audio | positive = delays audio)"
+#~ msgstr "Corrigir a sincronização de áudio e vídeo em segundos (negativo = adianta o áudio | positivo = atrasa o áudio)"
+
+#~ msgid "Limit of songs an individual user can add to the queue (0 = unlimited)"
+#~ msgstr "Limite de músicas para cada usuário na fila (0 = ilimitado)"
+
+# auto-translated
+#~ msgid "Enable fair queue (round-robin mode ensures users take turns)"
+#~ msgstr "Habilitar fila justa (o modo round-robin garante que os usuários se revezem)"
+
+#~ msgid "Buffer size in kilobytes. Transcode this amount of the video before sending it to the splash screen. "
+#~ msgstr "Tamanho do buffer em kilobytes. Transcodifique essa quantidade do vídeo antes de enviá-lo para a tela de abertura."
+
+# auto-translated
+#~ msgid "Default songs per page."
+#~ msgstr "Músicas padrão por página."
+
+#~ msgid "Clear preferences"
+#~ msgstr "Limpar preferências"
+
+#~ msgid "System Data"
+#~ msgstr "Status do Sistema"
+
+#~ msgid "Updates"
+#~ msgstr "Atualizações"
+
+#~ msgid "Other"
+#~ msgstr "Outros"
+
+# auto-translated
+#~ msgid "Top performers"
+#~ msgstr "Melhores desempenhos"
+
+# auto-translated
+#~ msgid "Delete {session} and all of its plays? This cannot be undone."
+#~ msgstr "Excluir {session} e todas as suas peças? Isto não pode ser desfeito."
+
+# auto-translated
+#~ msgid "Delete every play recorded in {session}? The session itself is kept. This cannot be undone."
+#~ msgstr "Excluir todas as jogadas gravadas em {session}? A sessão em si é mantida. Isto não pode ser desfeito."
+

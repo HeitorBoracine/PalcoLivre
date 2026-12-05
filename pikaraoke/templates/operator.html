@@ -1,0 +1,596 @@
+{% extends 'base.html' %}
+
+{% block scripts %}
+<script>
+  var webcamStream = null;
+  var lastTelemetryScore = 0;
+  var currentSingerName = "Cantor";
+
+  function refreshOperatorData() {
+    $.get(window.pikaraokeConfig.basePath + "/api/now_playing", function (np) {
+      currentSingerName = np.now_playing_user || "Cantor";
+      $("#op-now-song").text(np.now_playing || "Nenhuma música tocando");
+      $("#op-now-singer").text(np.now_playing_user || "--");
+      $("#op-up-next").text(np.up_next ? (np.up_next + " (" + np.next_user + ")") : "Fila vazia");
+      $("#op-volume").val(np.volume || 0.85);
+      $("#op-transpose").val(np.now_playing_transpose || 0);
+      $("#op-transpose-label").text((np.now_playing_transpose > 0 ? "+" : "") + (np.now_playing_transpose || 0) + " st");
+    });
+
+    $.get(window.pikaraokeConfig.basePath + "/api/party/state", function (st) {
+      $("#op-moderate-comments").prop("checked", !!st.moderate_comments);
+      $("#op-show-comments").prop("checked", !!st.show_comments_on_tv);
+      $("#op-show-reactions").prop("checked", !!st.show_reactions_on_tv);
+      $("#op-duet-input").val(st.duet_partner || "");
+      renderVotes(st.votes);
+      renderComments(st.comments || [], st.pending || []);
+      if (st.scoring) renderScoringConfig(st.scoring);
+    });
+
+    $.get(window.pikaraokeConfig.basePath + "/api/party/scores", function (board) {
+      var $list = $("#op-top-scores");
+      $list.empty();
+      var rows = (board.top_singers || []).slice(0, 5);
+      if (!rows.length) {
+        $list.html('<p class="is-size-7 has-text-grey">Sem pontuações ainda.</p>');
+      } else {
+        rows.forEach(function (s, idx) {
+          $list.append(
+            '<div class="is-flex is-justify-content-space-between py-1" style="border-bottom: 1px solid rgba(255,255,255,0.06)">' +
+              '<span><strong>#' + (idx + 1) + '</strong> ' + escapeHtml(s.singer_name) + '</span>' +
+              '<span class="has-text-warning has-text-weight-bold">' + s.best_score + ' pts</span>' +
+            '</div>'
+          );
+        });
+      }
+    });
+  }
+
+  function renderVotes(v) {
+    if (!v || !v.votes_count) {
+      $("#op-votes-summary").text("Sem votos da plateia nesta música");
+    } else {
+      var party = ($("#op-scoring-mode").val() || "party") === "party";
+      $("#op-votes-summary").text("⭐ Média plateia: " + v.average_stars + "/5 (" + (party ? v.audience_score + " pts · " : "") + v.votes_count + " voto(s))" + (party ? "" : " — não mudam a nota neste modo"));
+    }
+  }
+
+  function renderComments(approved, pending) {
+    var $p = $("#op-pending-comments");
+    $p.empty();
+    if (pending.length) {
+      $("#op-pending-box").show();
+      pending.forEach(function (c) {
+        $p.append(
+          '<div class="is-flex is-justify-content-space-between is-align-items-center mb-2">' +
+            '<span class="is-size-7"><strong>' + escapeHtml(c.sender) + ':</strong> ' + escapeHtml(c.text) + '</span>' +
+            '<span class="buttons are-small mb-0">' +
+              '<button class="button is-success js-approve-comment" data-id="' + c.id + '">✓</button>' +
+              '<button class="button is-danger js-reject-comment" data-id="' + c.id + '">✕</button>' +
+            '</span>' +
+          '</div>'
+        );
+      });
+    } else {
+      $("#op-pending-box").hide();
+    }
+
+    var $a = $("#op-live-comments");
+    $a.empty();
+    approved.slice(-8).reverse().forEach(function (c) {
+      $a.append('<div class="is-size-7 mb-1"><strong class="has-text-warning">' + escapeHtml(c.sender) + ':</strong> ' + escapeHtml(c.text) + '</div>');
+    });
+  }
+
+  function renderScoringConfig(sc) {
+    $("#op-scoring-mode").val(sc.mode || "party");
+    $("#op-server-mic-toggle").prop("checked", !!sc.server_mic_enabled);
+    $("#op-noise-gate").text(sc.noise_gate_threshold);
+    var $sel = $("#op-mic-device");
+    $sel.empty();
+    $sel.append('<option value="">Microfone padrão do Windows</option>');
+    (sc.devices || []).forEach(function (d) {
+      var selected = String(sc.selected_device_id) === String(d.deviceId) ? " selected" : "";
+      $sel.append('<option value="' + d.deviceId + '"' + selected + '>' + escapeHtml(d.label) + '</option>');
+    });
+  }
+
+  function saveScoringConfig(extra) {
+    var payload = Object.assign({
+      mode: $("#op-scoring-mode").val(),
+      server_mic_enabled: $("#op-server-mic-toggle").is(":checked"),
+      moderate_comments: $("#op-moderate-comments").is(":checked"),
+      show_comments_on_tv: $("#op-show-comments").is(":checked"),
+      show_reactions_on_tv: $("#op-show-reactions").is(":checked")
+    }, extra || {});
+    var devVal = $("#op-mic-device").val();
+    if (devVal !== "") payload.device_id = parseInt(devVal, 10);
+
+    $.ajax({
+      url: window.pikaraokeConfig.basePath + "/api/party/scoring/config",
+      method: "POST",
+      contentType: "application/json",
+      data: JSON.stringify(payload)
+    }).done(function (res) {
+      showNotification("Configurações atualizadas!", "is-success");
+      if (res.scoring) renderScoringConfig(res.scoring);
+    });
+  }
+
+  $(function () {
+    refreshOperatorData();
+
+    window.onPageSocket("now_playing", refreshOperatorData);
+    window.onPageSocket("party_vote_update", renderVotes);
+    window.onPageSocket("party_comment", function () { refreshOperatorData(); });
+    window.onPageSocket("party_comment_pending", function () { refreshOperatorData(); });
+    window.onPageSocket("party_score_recorded", function () { refreshOperatorData(); });
+
+    window.onPageSocket("scoring_telemetry", function (t) {
+      lastTelemetryScore = t.overall_score || t.live_score || 0;
+      $("#op-live-note").text(t.note_name || "--");
+      $("#op-live-score").text(t.live_score || 0);
+      $("#op-overall-score").text(t.overall_score || 0);
+      $("#op-live-streak").text(t.streak || 0);
+      $("#op-live-source").text(t.active_source === "server_mic" ? "Mic Notebook (Análise)" : (t.active_source === "browser_mic" ? "Mic Celular/Browser" : "Aguardando voz"));
+      var pct = Math.min(100, Math.round((t.rms || 0) * 600));
+      $("#op-rms-bar").css("width", pct + "%");
+    });
+
+    $("#op-btn-pause").on("click", function () { $.post(window.pikaraokeConfig.basePath + "/api/pause"); });
+    $("#op-btn-skip").on("click", function () { $.post(window.pikaraokeConfig.basePath + "/api/skip"); });
+    $("#op-btn-restart").on("click", function () { $.post(window.pikaraokeConfig.basePath + "/api/restart"); });
+    $("#op-volume").on("change", function () {
+      $.post(window.pikaraokeConfig.basePath + "/api/volume/" + $(this).val());
+    });
+    $("#op-transpose").on("input", function () {
+      var v = parseInt($(this).val(), 10);
+      $("#op-transpose-label").text((v > 0 ? "+" : "") + v + " st");
+    });
+    $("#op-apply-transpose").on("click", function () {
+      $.post(window.pikaraokeConfig.basePath + "/api/transpose/" + $("#op-transpose").val());
+      showNotification("Alterando tonalidade...", "is-info");
+    });
+
+    $("#op-scoring-mode, #op-mic-device, #op-server-mic-toggle, #op-moderate-comments, #op-show-comments, #op-show-reactions")
+      .on("change", function () { saveScoringConfig(); });
+
+    $("#op-calibrate-btn").on("click", function () {
+      $.post(window.pikaraokeConfig.basePath + "/api/party/scoring/calibrate").done(function (res) {
+        $("#op-noise-gate").text(res.noise_gate_threshold);
+        showNotification("Ruído ambiente calibrado: " + res.noise_gate_threshold, "is-success");
+      });
+    });
+
+    $("#op-save-duet").on("click", function () {
+      $.ajax({
+        url: window.pikaraokeConfig.basePath + "/api/party/duet",
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ partner: $("#op-duet-input").val().trim() })
+      }).done(function (res) {
+        showNotification(res.duet_partner ? "Dueto ativado com " + res.duet_partner : "Modo solo restaurado", "is-success");
+      });
+    });
+
+    $("#op-clear-comments").on("click", function () {
+      $.post(window.pikaraokeConfig.basePath + "/api/party/comments/clear").done(refreshOperatorData);
+    });
+
+    $("#op-standardize-library").on("click", function () {
+      var $btn = $(this);
+      $btn.addClass("is-loading");
+      $.ajax({
+        url: window.pikaraokeConfig.basePath + "/api/party/library/standardize",
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ force: true })
+      }).done(function (res) {
+        if (res.renamed > 0) {
+          showNotification("Padronizadas " + res.renamed + " música(s) via Deezer/iTunes!", "is-success");
+        } else {
+          showNotification("Biblioteca já está padronizada (" + (res.checked || 0) + " verificada(s)).", "is-info");
+        }
+      }).fail(function () {
+        showNotification("Não foi possível padronizar a biblioteca agora.", "is-danger");
+      }).always(function () {
+        $btn.removeClass("is-loading");
+      });
+    });
+
+    $(document).off("click.op").on("click.op", ".js-approve-comment", function () {
+      $.post(window.pikaraokeConfig.basePath + "/api/party/comment/" + $(this).data("id") + "/approve").done(refreshOperatorData);
+    });
+    $(document).on("click.op", ".js-reject-comment", function () {
+      $.post(window.pikaraokeConfig.basePath + "/api/party/comment/" + $(this).data("id") + "/reject").done(refreshOperatorData);
+    });
+
+    // Webcam Photo Capture ("Modo Foto do Cantor")
+    $("#op-cam-start").on("click", async function () {
+      try {
+        webcamStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        var vid = document.getElementById("op-webcam");
+        vid.srcObject = webcamStream;
+        vid.play();
+        $("#op-webcam-wrap").show();
+      } catch (err) {
+        showNotification("Não foi possível abrir a webcam: " + err.message, "is-danger");
+      }
+    });
+
+    $("#op-cam-snap").on("click", function () {
+      var vid = document.getElementById("op-webcam");
+      var canvas = document.createElement("canvas");
+      canvas.width = vid.videoWidth || 640;
+      canvas.height = vid.videoHeight || 480;
+      var ctx = canvas.getContext("2d");
+      ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+      // Overlay PalcoLivre watermark & score
+      ctx.fillStyle = "rgba(0,0,0,0.6)";
+      ctx.fillRect(0, canvas.height - 54, canvas.width, 54);
+      ctx.fillStyle = "#ffd166";
+      ctx.font = "bold 24px sans-serif";
+      ctx.fillText("Palco Livre · " + currentSingerName + " · Nota: " + lastTelemetryScore, 16, canvas.height - 18);
+      var dataUrl = canvas.toDataURL("image/jpeg", 0.88);
+      $.ajax({
+        url: window.pikaraokeConfig.basePath + "/api/party/photo",
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ image: dataUrl, singer: currentSingerName, score: lastTelemetryScore })
+      }).done(function (res) {
+        showNotification("Foto salva na galeria: " + res.filename, "is-success");
+      });
+    });
+  });
+</script>
+{% endblock %}
+
+{% block content %}
+<div class="op-banner">
+  <div class="op-banner-text">
+    <strong>📺 Modo Duas Telas (Operador)</strong>
+    <span class="op-banner-sub">Deixe a janela da TV em <code>/splash</code> e controle a festa inteira por aqui! URL dos convidados: <strong class="has-text-warning">{{ url }}</strong></span>
+  </div>
+  <div class="op-banner-actions">
+    <button id="op-standardize-library" type="button" class="op-btn is-green" title="Padronizar Títulos das músicas">
+      <i class="ph ph-sparkle"></i><span>Padronizar</span>
+    </button>
+    <a href="{{ url_for('splash.splash') }}" target="_blank" class="op-btn is-gold" title="Abrir a tela da TV">
+      <i class="ph ph-television"></i><span>Tela da TV</span>
+    </a>
+    <a href="{{ url_for('party.leaderboard') }}" class="op-btn is-blue">
+      <i class="ph ph-trophy"></i><span>Placar</span>
+    </a>
+  </div>
+</div>
+
+<div class="operator-grid">
+  <!-- Playback & Key Control -->
+  <div class="operator-card">
+    <h3 class="subtitle is-5 has-text-warning mb-2">🎵 Controle do Palco</h3>
+    <p class="has-text-weight-bold is-size-5 mb-1" id="op-now-song">--</p>
+    <p class="is-size-6 has-text-success mb-2"><i class="ph ph-microphone-stage"></i> <span id="op-now-singer">--</span></p>
+    <p class="is-size-7 has-text-grey-light mb-3">A seguir: <span id="op-up-next">--</span></p>
+
+    <div class="op-transport mb-3">
+      <button id="op-btn-restart" class="op-btn"><i class="ph ph-skip-back"></i><span>Reiniciar</span></button>
+      <button id="op-btn-pause" class="op-btn is-gold"><i class="ph ph-play-pause"></i><span>Play/Pause</span></button>
+      <button id="op-btn-skip" class="op-btn is-red"><i class="ph ph-skip-forward"></i><span>Pular</span></button>
+    </div>
+
+    <div class="field">
+      <label class="label is-small">Volume da Música</label>
+      <input id="op-volume" type="range" min="0" max="1" step="0.05" value="0.85" style="width: 100%;" />
+    </div>
+
+    <div class="field">
+      <label class="label is-small">Tonalidade (Pitch): <span id="op-transpose-label" class="has-text-warning">0 st</span></label>
+      <div class="is-flex is-gap-2">
+        <input id="op-transpose" type="range" min="-12" max="12" value="0" style="width: 100%;" />
+        <button id="op-apply-transpose" class="button is-small is-warning">Aplicar</button>
+      </div>
+    </div>
+
+    <div class="field mt-3">
+      <label class="label is-small">Dueto (2 pessoas cantando juntas)</label>
+      <div class="field has-addons">
+        <div class="control is-expanded">
+          <input id="op-duet-input" class="input is-small" type="text" placeholder="Nome da dupla (opcional)" />
+        </div>
+        <div class="control">
+          <button id="op-save-duet" class="button is-small is-info">Salvar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Real-time Microphone Scoring Engine -->
+  <div class="operator-card op-spaced">
+    <h3 class="subtitle is-5 has-text-success mb-0">🎤 Motor de Pontuação Real</h3>
+
+    <div class="op-live-panel">
+      <div class="op-live-row">
+        <div>
+          <span class="op-mini-label">Nota Musical</span>
+          <div id="op-live-note" class="is-size-3 has-text-success has-text-weight-bold">--</div>
+        </div>
+        <div class="has-text-centered">
+          <span class="op-mini-label">Ao Vivo / Média</span>
+          <div class="is-size-3 has-text-warning has-text-weight-bold">
+            <span id="op-live-score">0</span> <span class="is-size-6 has-text-grey">/ <span id="op-overall-score">0</span></span>
+          </div>
+        </div>
+        <div class="has-text-right">
+          <span class="op-mini-label">Combo</span>
+          <div class="is-size-4 has-text-info has-text-weight-bold"><span id="op-live-streak">0</span>x</div>
+        </div>
+      </div>
+      <div class="op-rms-track">
+        <div id="op-rms-bar" style="height: 100%; width: 0%; background: linear-gradient(90deg, #48c78e, #ffd166, #ff6b6b);"></div>
+      </div>
+      <div class="op-live-foot">
+        <span id="op-live-source">Aguardando voz</span>
+        <span>Gate: <strong id="op-noise-gate">0.012</strong></span>
+      </div>
+    </div>
+
+    <label class="op-toggle">
+      <span class="op-toggle-text">
+        <strong>Ativar captura de microfone no notebook</strong>
+        <small>Modo somente análise (não devolve som para a caixa Bluetooth = ZERO atraso na voz!).</small>
+      </span>
+      <input id="op-server-mic-toggle" type="checkbox" class="switch" />
+    </label>
+
+    <div class="op-field">
+      <label class="op-field-label">Dispositivo de Microfone (USB / Divisor P10)</label>
+      <div class="select is-small is-fullwidth">
+        <select id="op-mic-device"></select>
+      </div>
+    </div>
+
+    <div class="op-field">
+      <label class="op-field-label">Modo de Pontuação</label>
+      <div class="select is-small is-fullwidth">
+        <select id="op-scoring-mode">
+          {% for key, m in scoring_modes.items() %}
+          <option value="{{ key }}">{{ m.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div class="op-btn-row">
+      <button id="op-calibrate-btn" class="op-btn is-blue" title="Calibrar o ruído ambiente"><i class="ph ph-waveform"></i><span>Calibrar Ruído</span></button>
+      <a href="{{ url_for('party.mic') }}" target="_blank" class="op-btn" title="Abrir o microfone do navegador"><i class="ph ph-microphone"></i><span>Mic do Navegador</span></a>
+    </div>
+  </div>
+
+  <!-- Live Social Moderation & Votes -->
+  <div class="operator-card op-spaced">
+    <h3 class="subtitle is-5 has-text-info mb-0">💬 Interatividade & Moderação</h3>
+    <p id="op-votes-summary" class="op-votes"></p>
+
+    <div class="op-toggle-list">
+      <label class="op-toggle"><span class="op-toggle-text"><strong>Mostrar reações na TV</strong></span><input id="op-show-reactions" type="checkbox" class="switch" checked /></label>
+      <label class="op-toggle"><span class="op-toggle-text"><strong>Mostrar recados na TV</strong></span><input id="op-show-comments" type="checkbox" class="switch" checked /></label>
+      <label class="op-toggle"><span class="op-toggle-text"><strong>Aprovar recados antes</strong></span><input id="op-moderate-comments" type="checkbox" class="switch" /></label>
+    </div>
+
+    <div id="op-pending-box" class="notification is-warning is-light p-3 mb-0" style="display: none;">
+      <p class="is-size-7 has-text-weight-bold mb-2">Aguardando aprovação:</p>
+      <div id="op-pending-comments"></div>
+    </div>
+
+    <div>
+      <div class="is-flex is-justify-content-space-between is-align-items-center mb-2">
+        <span class="op-mini-label">Últimos recados</span>
+        <button id="op-clear-comments" class="op-btn is-small"><i class="ph ph-eraser"></i><span>Limpar</span></button>
+      </div>
+      <div id="op-live-comments" style="max-height: 140px; overflow-y: auto;"></div>
+    </div>
+  </div>
+
+  <!-- Modo Foto (Webcam) & Mini Placar -->
+  <div class="operator-card op-spaced">
+    <h3 class="subtitle is-5 has-text-warning mb-0">📸 Modo Foto & Top 5</h3>
+    <div class="op-btn-row">
+      <button id="op-cam-start" class="op-btn is-green"><i class="ph ph-video-camera"></i><span>Ligar Webcam</span></button>
+      <button id="op-cam-snap" class="op-btn is-gold" title="Tirar foto com a nota"><i class="ph ph-camera"></i><span>Tirar Foto</span></button>
+    </div>
+    <div id="op-webcam-wrap" style="display: none;">
+      <video id="op-webcam" autoplay playsinline muted style="width: 100%; max-height: 160px; border-radius: 12px; background: #000;"></video>
+    </div>
+
+    <div class="op-divider"></div>
+    <h4 class="is-size-6 has-text-weight-bold mb-0">🏆 Top 5 da Festa</h4>
+    <div id="op-top-scores"></div>
+  </div>
+</div>
+
+<style>
+  /* ---- Operator deck: breathing room and modern controls ---- */
+  .op-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 18px;
+    margin-bottom: 20px;
+    border-radius: 18px;
+    background: #141826;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .op-banner-text {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .op-banner-sub {
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: #94a3b8;
+  }
+  /* The three actions always share one line, each an equal part of it. */
+  /* Each button is as wide as its own label needs (the short "Placar" takes
+     less than "Padronizar"), and the spare room is shared out, so the row is
+     always full and no label is clipped. */
+  .op-banner-actions,
+  .op-transport {
+    display: flex;
+    gap: 10px;
+  }
+  .op-banner-actions .op-btn,
+  .op-transport .op-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  /* Play/Pause has the longest label and is the main control: it gets a bigger share. */
+  .op-transport #op-btn-pause {
+    flex-grow: 1.7;
+  }
+  .op-btn-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .op-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.06);
+    color: #f1f5f9 !important;
+    font-size: 0.82rem;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: center;
+    text-decoration: none !important;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+  }
+  .op-btn:hover { background: rgba(255, 255, 255, 0.11); }
+  .op-btn:active { transform: scale(0.96); }
+  .op-btn i { font-size: 1.1rem; flex-shrink: 0; }
+  .op-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .op-btn.is-small { min-height: 34px; padding: 4px 12px; font-size: 0.76rem; }
+  .op-btn.is-gold { background: rgba(255, 209, 102, 0.16); border-color: rgba(255, 209, 102, 0.4); color: #ffd166 !important; }
+  .op-btn.is-green { background: rgba(34, 197, 94, 0.16); border-color: rgba(34, 197, 94, 0.4); color: #4ade80 !important; }
+  .op-btn.is-blue { background: rgba(56, 189, 248, 0.15); border-color: rgba(56, 189, 248, 0.4); color: #38bdf8 !important; }
+  .op-btn.is-red { background: rgba(244, 63, 94, 0.15); border-color: rgba(244, 63, 94, 0.4); color: #fb7185 !important; }
+  .op-btn.is-loading { opacity: 0.7; pointer-events: none; }
+  /* Judged by the card, not the screen: on a desktop the cards sit two to a row
+     and are as narrow as a phone's, so when a card is tight the icons step aside
+     and the labels get the room, staying whole on one line. */
+  .operator-card { container-type: inline-size; }
+  @container (max-width: 400px) {
+    .op-btn { padding: 8px 8px; gap: 0; font-size: 0.8rem; }
+    .op-btn i { display: none; }
+    .op-transport, .op-btn-row { gap: 8px; }
+  }
+  /* Narrow phones: tighter buttons so each label still stays on one line. */
+  @media screen and (max-width: 420px) {
+    .op-btn { gap: 5px; padding: 8px 8px; font-size: 0.78rem; }
+    .op-btn i { font-size: 1rem; }
+  }
+
+  /* Cards below Controle do Palco: every block gets its own space. */
+  .operator-card.op-spaced {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .operator-card.op-spaced .field,
+  .operator-card.op-spaced .help,
+  .operator-card.op-spaced p {
+    margin: 0 !important;
+  }
+  .op-live-panel {
+    padding: 14px;
+    border-radius: 16px;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .op-live-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .op-mini-label {
+    font-size: 0.72rem;
+    color: #94a3b8;
+  }
+  .op-rms-track {
+    margin-top: 12px;
+    background: rgba(255, 255, 255, 0.1);
+    height: 8px;
+    border-radius: 99px;
+    overflow: hidden;
+  }
+  .op-live-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 8px;
+    font-size: 0.74rem;
+    color: #94a3b8;
+  }
+  .op-toggle-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .op-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    cursor: pointer;
+  }
+  .op-toggle-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    font-size: 0.86rem;
+  }
+  .op-toggle-text small {
+    font-size: 0.72rem;
+    line-height: 1.4;
+    color: #94a3b8;
+  }
+  .op-toggle input.switch { flex-shrink: 0; margin: 0; }
+  .op-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .op-field-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #cbd5e1;
+  }
+  .op-votes {
+    padding: 10px 14px;
+    border-radius: 14px;
+    background: rgba(255, 209, 102, 0.08);
+    color: #ffd166;
+    font-size: 0.86rem;
+    min-height: 1em;
+  }
+  .op-divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  #op-top-scores { display: flex; flex-direction: column; }
+</style>
+{% endblock %}
