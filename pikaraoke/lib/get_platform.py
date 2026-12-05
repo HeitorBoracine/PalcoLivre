@@ -162,7 +162,11 @@ def get_data_directory() -> str:
     Returns:
         Path to the data directory.
     """
-    if is_windows():
+    override = os.environ.get("PALCOLIVRE_DATA_DIR")
+    if override:
+        # Windows installer: keeps everything inside the program folder for a clean uninstall
+        path = override
+    elif is_windows():
         # Windows: %APPDATA%/pikaraoke
         base_path = os.environ.get("APPDATA")
         # Fallback if APPDATA is not set (rare, but possible)

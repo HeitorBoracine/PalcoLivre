@@ -1,48 +1,47 @@
 # Palco Livre: prepara o ambiente depois que o instalador copia os arquivos.
-# Instala FFmpeg/Deno/Visual C++ (via winget, se faltarem), o uv e cria o .venv
-# com todas as dependencias. Roda escondido pelo instalador; o registro fica em
-# install.log dentro da pasta do programa.
+# Baixa uv, FFmpeg e Deno e cria o .venv com todas as dependencias. Tudo fica dentro
+# da pasta do programa (tools, python, .venv, .uv-cache), para a desinstalacao ser
+# limpa. Roda escondido pelo instalador; o registro fica em install.log na mesma pasta.
 Param([Parameter(Mandatory = $true)][string]$AppDir)
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $log = Join-Path $AppDir "install.log"
 function Say($m) { $line = "[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $m; Write-Host $line; Add-Content -Path $log -Value $line }
-function Refresh-Path { $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User") }
+
+$tools = Join-Path $AppDir "tools"
+
+# Baixa um .zip e coloca o(s) executavel(is) dentro de tools\<name>.
+# $Exe e o arquivo que prova que a ferramenta ja esta instalada.
+function Install-Tool($name, $url, $exe) {
+    $dest = Join-Path $tools $name
+    if (Test-Path (Join-Path $dest $exe)) { return }
+    Say "Baixando $name..."
+    $zip = Join-Path $tools "$name.zip"
+    $extract = Join-Path $tools "$name.extract"
+    New-Item -ItemType Directory -Path $tools -Force | Out-Null
+    Remove-Item $extract, $dest -Recurse -Force -ErrorAction SilentlyContinue
+    Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+    Expand-Archive -Path $zip -DestinationPath $extract -Force
+    $found = Get-ChildItem $extract -Recurse -Filter $exe | Select-Object -First 1
+    if (-not $found) { throw "Nao encontrei $exe no download de $name." }
+    Move-Item $found.Directory.FullName $dest
+    Remove-Item $zip, $extract -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 Set-Content -Path $log -Value "Palco Livre - instalacao"
 try {
-    $hasWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
-    $ErrorActionPreference = "Continue"
+    Install-Tool "uv" "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip" "uv.exe"
+    Install-Tool "ffmpeg" "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" "ffmpeg.exe"
+    # Deno e necessario para o yt-dlp baixar do YouTube.
+    Install-Tool "deno" "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" "deno.exe"
+    $uv = Join-Path $tools "uv\uv.exe"
 
-    function Winget-Install($id, $label) {
-        if (-not $hasWinget) { Say "winget indisponivel: pule $label (instale manualmente se faltar)."; return }
-        Say "Instalando $label..."
-        winget install --id $id -e --silent --accept-source-agreements --accept-package-agreements 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189) { Say "Aviso: $label retornou $LASTEXITCODE." }
-    }
-
-    # Visual C++ (necessario para gevent/greenlet)
-    if ($hasWinget) {
-        winget list -e --id "Microsoft.VCRedist.2015+.x64" --accept-source-agreements 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) { Winget-Install "Microsoft.VCRedist.2015+.x64" "Visual C++ Redistributable" }
-    }
-    if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { Winget-Install "Gyan.FFmpeg" "FFmpeg" }
-    if (-not (Get-Command node -ErrorAction SilentlyContinue) -and -not (Get-Command deno -ErrorAction SilentlyContinue)) {
-        Winget-Install "DenoLand.Deno" "Deno (necessario para baixar do YouTube)"
-    }
-    Refresh-Path
-
-    # uv: cria o ambiente Python (baixa o Python sozinho se precisar)
-    $uv = (Get-Command uv -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
-    if (-not $uv) {
-        Say "Instalando o uv..."
-        powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex" 2>&1 | Out-Null
-        Refresh-Path
-        foreach ($p in @((Join-Path $HOME ".local\bin\uv.exe"), (Join-Path $env:LOCALAPPDATA "uv\bin\uv.exe"))) {
-            if (Test-Path $p) { $uv = $p; break }
-        }
-    }
-    if (-not $uv) { throw "Nao consegui instalar o uv (verifique a internet)." }
+    # O Python e o cache do uv ficam na pasta do programa: o padrao (AppData\Roaming)
+    # pode ser redirecionado e o Windows recusa criar links nele (erro 448).
+    $env:UV_PYTHON_INSTALL_DIR = Join-Path $AppDir "python"
+    $env:UV_CACHE_DIR = Join-Path $AppDir ".uv-cache"
 
     # uv escreve o progresso em stderr; com "Stop" isso viraria erro, entao
     # os comandos nativos rodam com "Continue" e so o codigo de saida decide.

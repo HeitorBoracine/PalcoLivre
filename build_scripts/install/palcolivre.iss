@@ -1,4 +1,4 @@
-; Instalador do Palco Livre (Windows). Copia o programa para a pasta do usuario,
+﻿; Instalador do Palco Livre (Windows). Copia o programa para a pasta do usuário,
 ; prepara o ambiente Python (setup_env.ps1) e cria os atalhos.
 ; Compile com build_palcolivre_installer.ps1.
 
@@ -22,7 +22,7 @@ AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}/issues
 VersionInfoVersion={#AppVersion}
 
-; Instala so para o usuario: o atualizador precisa poder escrever na pasta.
+; Instala só para o usuário: o atualizador precisa poder escrever na pasta.
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\PalcoLivre
 DisableDirPage=yes
@@ -42,7 +42,7 @@ SetupLogging=yes
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Criar um atalho na Area de Trabalho"; GroupDescription: "Atalhos:"
+Name: "desktopicon"; Description: "Criar um atalho na Área de Trabalho"; GroupDescription: "Atalhos:"
 
 [Dirs]
 Name: "{userdocs}\PalcoLivre\musicas"
@@ -59,6 +59,10 @@ Filename: "{sys}\wscript.exe"; Parameters: "//B //Nologo ""{app}\build_scripts\i
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\.venv"
+Type: filesandordirs; Name: "{app}\python"
+Type: filesandordirs; Name: "{app}\tools"
+Type: filesandordirs; Name: "{app}\.uv-cache"
+Type: filesandordirs; Name: "{app}\data"
 Type: filesandordirs; Name: "{app}\.update_backup"
 Type: filesandordirs; Name: "{app}\.update"
 Type: files; Name: "{app}\install.log"
@@ -77,16 +81,16 @@ var
 begin
   Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\build_scripts\install\setup_env.ps1') +
             '" -AppDir "' + ExpandConstant('{app}') + '"';
-  WizardForm.StatusLabel.Caption := 'Instalando FFmpeg, Python e dependencias. Isso pode levar alguns minutos...';
+  WizardForm.StatusLabel.Caption := 'Instalando FFmpeg, Python e dependências. Isso pode levar alguns minutos...';
   WizardForm.ProgressGauge.Style := npbstMarquee;
   try
     if not ExecAndLogOutput('powershell.exe', Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode, @OnInstallOutput) then
-      RaiseException('Nao consegui iniciar o PowerShell: ' + SysErrorMessage(DLLGetLastError));
+      RaiseException('Não consegui iniciar o PowerShell: ' + SysErrorMessage(DLLGetLastError));
   finally
     WizardForm.ProgressGauge.Style := npbstNormal;
   end;
   if ResultCode <> 0 then
-    RaiseException('A preparacao do ambiente falhou (codigo ' + IntToStr(ResultCode) + ').' + #13#10 + #13#10 +
+    RaiseException('A preparação do ambiente falhou (código ' + IntToStr(ResultCode) + ').' + #13#10 + #13#10 +
                    'Veja o registro em:' + #13#10 + ExpandConstant('{app}\install.log'));
 end;
 
@@ -94,4 +98,14 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
     PrepareEnvironment;
+end;
+
+// As músicas ficam em Documentos (não na pasta do programa): só saem se o usuário pedir.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+    if not UninstallSilent and
+       (MsgBox('Deseja apagar também as músicas baixadas?' + #13#10 + ExpandConstant('{userdocs}\PalcoLivre'),
+               mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
+      DelTree(ExpandConstant('{userdocs}\PalcoLivre'), True, True, True);
 end;

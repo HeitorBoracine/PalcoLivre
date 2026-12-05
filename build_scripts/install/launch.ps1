@@ -3,7 +3,9 @@
 # e encerra o servidor quando essa janela for fechada.
 Param([Parameter(ValueFromRemainingArguments = $true)]$Rest)
 $AppDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+$dataDir = Join-Path $AppDir "data"
+$env:PALCOLIVRE_DATA_DIR = $dataDir
+$env:Path = (Join-Path $AppDir "tools\ffmpeg") + ";" + (Join-Path $AppDir "tools\deno") + ";" + (Join-Path $AppDir "tools\uv") + ";" + $env:Path
 $Songs = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "PalcoLivre\musicas"
 if (-not (Test-Path $Songs)) { New-Item -ItemType Directory -Path $Songs -Force | Out-Null }
 
@@ -15,10 +17,9 @@ if (Get-NetTCPConnection -LocalPort 5555 -State Listen -ErrorAction SilentlyCont
 
 Set-Location $AppDir
 $exe = Join-Path $AppDir ".venv\Scripts\pikaraoke.exe"
-$logDir = Join-Path $env:APPDATA "pikaraoke"
-if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+if (-not (Test-Path $dataDir)) { New-Item -ItemType Directory -Path $dataDir -Force | Out-Null }
 $extra = @()
 if ($Rest -notcontains "--window-size" -and $Rest -notcontains "--headless" -and $Rest -notcontains "--hide-splash-screen") {
     $extra += @("--window-size", "1280,720")
 }
-& $exe -d $Songs --preferred-language pt_BR --quit-on-window-close @extra @Rest *> (Join-Path $logDir "palcolivre.log")
+& $exe -d $Songs --preferred-language pt_BR --quit-on-window-close @extra @Rest *> (Join-Path $dataDir "palcolivre.log")
