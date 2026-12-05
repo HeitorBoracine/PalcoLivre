@@ -43,10 +43,27 @@ try {
     Install-Tool "deno" "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" "deno.exe"
     $uv = Join-Path $tools "uv\uv.exe"
 
-    # O Python e o cache do uv ficam na pasta do programa: o padrao (AppData\Roaming)
-    # pode ser redirecionado e o Windows recusa criar links nele (erro 448).
-    $env:UV_PYTHON_INSTALL_DIR = Join-Path $AppDir "python"
+    # O cache do uv fica na pasta do programa, e o Python e baixado por aqui (nao pelo uv):
+    # o uv cria um link de pasta (junction) que o Windows recusa em alguns PCs (erro 448).
     $env:UV_CACHE_DIR = Join-Path $AppDir ".uv-cache"
+    $env:UV_PYTHON_DOWNLOADS = "never"
+    if (-not (Test-Path (Join-Path $AppDir "python\python\python.exe"))) {
+        Say "Baixando o Python..."
+        # Em variavel antes do pipe: o PowerShell 5.1 nao separa o array de ConvertFrom-Json.
+        $pyList = (& $uv python list 3.12 --only-downloads --output-format json) -join "" | ConvertFrom-Json
+        $pyUrl = ($pyList | Where-Object { $_.implementation -eq "cpython" -and $_.variant -eq "default" } |
+            Select-Object -First 1).url
+        if (-not $pyUrl) { throw "Nao encontrei o Python 3.12 para baixar." }
+        $pyDir = Join-Path $AppDir "python"
+        New-Item -ItemType Directory -Path $pyDir -Force | Out-Null
+        $pyArchive = Join-Path $pyDir "python.tar.gz"
+        & curl.exe -L --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 3 -C - -o $pyArchive $pyUrl
+        if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar o Python (verifique a internet)." }
+        & tar.exe -xf $pyArchive -C $pyDir
+        if ($LASTEXITCODE -ne 0) { throw "Falha ao extrair o Python." }
+        Remove-Item $pyArchive -Force
+    }
+    $pythonExe = Join-Path $AppDir "python\python\python.exe"
 
     # uv escreve o progresso em stderr; com "Stop" isso viraria erro, entao
     # os comandos nativos rodam com "Continue" e so o codigo de saida decide.
@@ -55,7 +72,7 @@ try {
     # Reinstalando por cima (atualizacao): o ambiente ja existe, so se reinstalam as dependencias.
     if (-not (Test-Path (Join-Path $venv "Scripts\python.exe"))) {
         Say "Criando o ambiente Python..."
-        & $uv venv $venv --python 3.12 --seed --clear 2>&1 | ForEach-Object { Add-Content -Path $log -Value ([string]$_) }
+        & $uv venv $venv --python $pythonExe --seed --clear 2>&1 | ForEach-Object { Add-Content -Path $log -Value ([string]$_) }
         if ($LASTEXITCODE -ne 0) { throw "Falha ao criar o ambiente Python." }
     }
 
