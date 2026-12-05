@@ -39,7 +39,15 @@ Inspirado no **Frank Karaoke** + **UltraStar Deluxe**:
 
 ---
 
-## 🚀 Como iniciar
+## 💿 Instalação (Windows)
+
+1. Baixe **`PalcoLivre-<versão>-setup.exe`** na [última release](https://github.com/HeitorBoracine/PalcoLivre/releases/latest).
+2. Execute o instalador. Ele instala só para o seu usuário (não pede senha de administrador), prepara o FFmpeg, o Python e as dependências (precisa de internet, leva alguns minutos) e cria os atalhos **Palco Livre** no Menu Iniciar e na Área de Trabalho.
+3. Abra o **Palco Livre**. Suas músicas ficam em `Documentos\PalcoLivre\musicas`.
+
+> O Windows pode mostrar o aviso "O Windows protegeu o computador" (SmartScreen), porque o instalador não é assinado digitalmente. Clique em **Mais informações → Executar assim mesmo**.
+
+## 🚀 Como iniciar (sem instalar, a partir do código)
 
 1. Dê um **duplo clique** em `iniciar_palcolivre.bat` (ou execute `.\iniciar_palcolivre.ps1` no PowerShell).
 2. A tela da TV abrirá em `http://localhost:5555/splash` (arraste para a TV via HDMI ou transmita a aba pelo Chrome para o Chromecast).

@@ -326,8 +326,24 @@ def _install_files(root: Path, new_root: Path) -> None:
         raise
 
 
+def _find_uv() -> str | None:
+    """uv on PATH, or where its installer puts it (a running app may have a stale PATH)."""
+    found = shutil.which("uv")
+    if found:
+        return found
+    home = Path.home()
+    for candidate in (
+        home / ".local" / "bin" / "uv.exe",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "uv" / "bin" / "uv.exe",
+        home / ".local" / "bin" / "uv",
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
 def _install_dependencies(root: Path) -> None:
-    uv = shutil.which("uv")
+    uv = _find_uv()
     cmd = (
         [uv, "pip", "install", "--python", sys.executable, "-e", str(root)]
         if uv
