@@ -121,6 +121,32 @@
       }
     });
 
+    $("#mic-calibrate-btn").on("click", async function () {
+      var mic = window.__palcoBrowserMic;
+      if (!mic || !mic.active) {
+        showNotification("Ative o microfone primeiro e depois calibre.", "is-warning");
+        return;
+      }
+      var $btn = $(this).prop("disabled", true);
+      var $label = $btn.find("span").last();
+      var originalLabel = $label.text();
+      var secondsLeft = 2;
+      $label.text("Fique em silêncio... " + secondsLeft);
+      var countdown = setInterval(function () {
+        secondsLeft -= 1;
+        if (secondsLeft > 0) $label.text("Fique em silêncio... " + secondsLeft);
+      }, 1000);
+      var gate = await mic.calibrateNoise(2000);
+      clearInterval(countdown);
+      $label.text(originalLabel);
+      $btn.prop("disabled", false);
+      if (gate) {
+        showNotification("Ruído calibrado neste aparelho.", "is-success");
+      } else {
+        showNotification("Não deu para medir o ruído. Tente de novo.", "is-danger");
+      }
+    });
+
     $("#mic-pocket-lock-btn").on("click", function () {
       openPocketLock();
     });
@@ -190,6 +216,11 @@
   <button id="toggle-browser-mic" class="button is-success is-medium is-fullwidth mb-3">
     <span class="icon"><i class="ph ph-microphone"></i></span>
     <span>Ativar Microfone</span>
+  </button>
+
+  <button id="mic-calibrate-btn" type="button" class="button is-info is-outlined is-fullwidth mb-3" title="Mede o ruído do ambiente neste aparelho para o microfone não pontuar barulho. Fique em silêncio.">
+    <span class="icon"><i class="ph ph-waveform"></i></span>
+    <span>Calibrar Ruído</span>
   </button>
 
   <button id="mic-pocket-lock-btn" type="button" class="button is-dark is-small is-fullwidth mb-4" style="display: none;">

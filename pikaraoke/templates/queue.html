@@ -272,7 +272,10 @@
           host.setAttribute('data-url', d.url);
           host.innerHTML = `
               <div class="box mb-4 has-background-dark">
-                  <h4 class="mb-2 dl-title"></h4>
+                  <div class="is-flex is-align-items-center mb-2">
+                      <h4 class="dl-title is-flex-grow-1 mb-0"></h4>
+                      <button class="button is-small is-danger is-outlined ml-2 dl-cancel" type="button">Cancelar</button>
+                  </div>
                   <div class="dl-bar"><div class="dl-bar-fill"></div></div>
                   <div class="dl-meta is-size-7">
                       <span class="is-flex is-align-items-center is-gap-1 mr-auto">
@@ -287,10 +290,14 @@
                   </div>
               </div>`;
           host.querySelector('.dl-title').textContent = d.title;
+          var cancel = host.querySelector('.dl-cancel');
+          cancel.classList.toggle('is-hidden', !IS_ADMIN);
+          cancel.addEventListener('click', function() { window.cancelDownload(host.dataset.downloadId, cancel); });
           // Flush the 0% start, or the first width lands with nothing to transition from.
           void host.querySelector('.dl-bar-fill').offsetWidth;
       }
 
+      host.dataset.downloadId = d.id;
       // An unknown status still shows everything rather than blanking the readout.
       var phase = DOWNLOAD_PHASES[d.status] || { label: d.status, percent: true, rate: true };
 
@@ -344,6 +351,7 @@
                       <div class="box mb-2 p-3 has-background-dark is-flex is-align-items-center">
                           <span class="has-text-grey-light">${escapeHtml(d.display_title || d.video_url)}</span>
                           ${tag}
+                          ${IS_ADMIN ? `<button class="button is-small is-danger is-outlined ml-2" type="button" onclick="cancelDownload('${escapeHtml(d.id)}', this)">Cancelar</button>` : ''}
                       </div>
                   `;
               });
@@ -390,6 +398,15 @@
               window.downloadPollTimer = setTimeout(window.queuePage_getDownloads, 500);
           }
       });
+  };
+
+  // Cancelling is a queue-admin action; guests do not get the button.
+  var IS_ADMIN = {{ is_admin() | tojson }};
+
+  window.cancelDownload = function(downloadId, button) {
+      button.disabled = true;
+      $.post('{{ url_for("queue_api.cancel_download", download_id="DOWNLOAD_ID") }}'.replace("DOWNLOAD_ID", downloadId))
+          .always(function() { window.queuePage_getDownloads(); });
   };
 
   window.retryDownloadError = function(errorId) {

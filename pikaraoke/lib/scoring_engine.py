@@ -196,6 +196,24 @@ class BandpassFilter:
         self._lp.reset()
 
 
+def bandpass_whole_song(
+    samples: np.ndarray,
+    sample_rate: float = SAMPLE_RATE,
+    low_cutoff: float = 200.0,
+    high_cutoff: float = 3500.0,
+) -> np.ndarray:
+    """Vocal-band filter for a whole decoded song in one FFT pass.
+
+    BandpassFilter recurses sample by sample in Python, which is right for the live
+    mic blocks but takes ~10 s on a 4-minute song, long enough to stall the server.
+    Offline there is no latency to respect, so the spectrum is masked directly.
+    """
+    spectrum = np.fft.rfft(samples)
+    freqs = np.fft.rfftfreq(len(samples), d=1.0 / sample_rate)
+    spectrum[(freqs < low_cutoff) | (freqs > high_cutoff)] = 0.0
+    return np.fft.irfft(spectrum, n=len(samples))
+
+
 # ======================================================================
 # 2. DSP: FFT-Accelerated YIN Pitch Detector (de Cheveigné & Kawahara 2002)
 # ======================================================================
@@ -495,8 +513,7 @@ class PitchOracle:
 
             pcm = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float64) / 32768.0
             detector = YinPitchDetector(sample_rate=SAMPLE_RATE, threshold=0.20)
-            bp = BandpassFilter(sample_rate=SAMPLE_RATE)
-            filtered = bp.process(pcm)
+            filtered = bandpass_whole_song(pcm)
 
             ts_list: list[int] = []
             p_list: list[float] = []
@@ -506,6 +523,9 @@ class PitchOracle:
                 if cancel.is_set():
                     return
                 res = detector.detect(filtered[i : i + FRAME_SIZE])
+                if (i // step) % 32 == 0:
+                    # Cooperative server: yield so playback commands are not held up.
+                    time.sleep(0)
                 ms = int(round(i * 1000.0 / SAMPLE_RATE))
                 hz = round(res.pitch_hz, 1) if (res.pitch_hz >= 65.0 and res.confidence >= 0.25) else 0.0
                 ts_list.append(ms)

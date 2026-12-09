@@ -299,6 +299,7 @@ def test_preference_manager_defaults_exist():
         "metadata_provider",
         "itunes_search_country",
         "suggestion_name_order",
+        "library_path",
     }
 
     assert set(PreferenceManager.DEFAULTS.keys()) == expected_keys

@@ -60,6 +60,8 @@ class PreferenceManager:
         "metadata_provider": "itunes",
         "itunes_search_country": "US",
         "suggestion_name_order": "artist_title",
+        # Song folder chosen in the web UI; wins over --download-path while it exists.
+        "library_path": "",
     }
 
     def __init__(self, config_file_path: str = "config.ini", target: object | None = None) -> None:

@@ -657,7 +657,7 @@ describe("volume and transport controls", () => {
     expect(video.volume).toBe(0.3);
   });
 
-  it("pauses a playing song with the fade-out, restoring the volume", () => {
+  it("pauses a playing song at once, leaving the volume alone", () => {
     setPlaying(true);
     video.volume = 0.7;
     socketStub.fire("pause");
@@ -719,5 +719,54 @@ describe("background media state", () => {
     state().autoplayConfirmed = false;
     state().bgPlaylist = ["a.mp3"];
     expect(getBgMusicFake().playCalls).toBe(0);
+  });
+});
+
+
+describe("party reactions on the TV", () => {
+  const reaction = (extra = {}) => ({
+    emoji: "🔥",
+    label: "Mandou bem",
+    group: "positive",
+    sender: "Ana",
+    target: "",
+    show_on_tv: true,
+    ...extra,
+  });
+  const floating = () => document.querySelector(".party-floating-reaction");
+  const text = (selector) => floating().querySelector(selector)?.textContent ?? null;
+
+  beforeEach(() => {
+    document.getElementById("party-reactions-layer").innerHTML = "";
+    socketStub.fire("scoring_singers", []);
+  });
+
+  it("shows the emoji, the sender and the label", () => {
+    socketStub.fire("party_reaction", reaction());
+
+    expect(text(".emoji")).toBe("🔥");
+    expect(text(".sender")).toBe("Ana");
+    expect(text(".reaction-label")).toBe("Mandou bem");
+  });
+
+  it("does not say who it is for when only one person is singing", () => {
+    socketStub.fire("scoring_singers", [{ id: "a", name: "Bia" }]);
+    socketStub.fire("party_reaction", reaction({ target: "a" }));
+
+    expect(text(".reaction-audience")).toBeNull();
+  });
+
+  it("says it is for everyone when several sing and no one is picked", () => {
+    socketStub.fire("scoring_singers", [{ id: "a", name: "Bia" }, { id: "b", name: "Caio" }]);
+    socketStub.fire("party_reaction", reaction());
+
+    expect(text(".reaction-audience")).toBe("para todos");
+  });
+
+  it("names the singer it is aimed at when several sing", () => {
+    socketStub.fire("scoring_singers", [{ id: "a", name: "Bia" }, { id: "b", name: "Caio" }]);
+    socketStub.fire("party_reaction", reaction({ target: "b" }));
+
+    expect(text(".reaction-audience")).toBe("para Caio");
   });
 });

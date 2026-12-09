@@ -4,7 +4,7 @@ import subprocess as _stdlib_subprocess  # Before monkey patching
 
 _stdlib_subprocess_run = _stdlib_subprocess.run
 
-from gevent import monkey, spawn
+from gevent import monkey, sleep, spawn
 
 monkey.patch_all()
 
@@ -27,11 +27,17 @@ from pikaraoke.lib.admin_auth import AdminAuth
 from pikaraoke.lib.args import parse_pikaraoke_args
 from pikaraoke.lib.auth import document_auth, install_auth_gate
 from pikaraoke.lib.browser import Browser
-from pikaraoke.lib.current_app import favourite_paths, get_karaoke_instance, is_admin
+from pikaraoke.lib.current_app import (
+    broadcast_event,
+    favourite_paths,
+    get_karaoke_instance,
+    is_admin,
+)
 from pikaraoke.lib.ffmpeg import is_ffmpeg_installed
 from pikaraoke.lib.file_resolver import delete_tmp_dir
 from pikaraoke.lib.get_platform import get_platform, has_js_runtime, is_windows
 from pikaraoke.lib.login_throttle import LoginThrottle
+from pikaraoke.lib.network import get_ip
 from pikaraoke.lib.singer_manager import SINGER_NAME_MAX_LENGTH
 from pikaraoke.lib.song_manager import SongManager
 from pikaraoke.lib.ssl_cert import build_lan_https_redirect_url, ensure_local_cert
@@ -321,8 +327,6 @@ def main() -> None:
         app.config["KARAOKE_INSTANCE"] = k
 
     # Wire download events to SocketIO broadcasts with app context
-    from pikaraoke.lib.current_app import broadcast_event
-
     def _broadcast_in_context(event_name):
         def handler():
             with app.app_context():
@@ -378,33 +382,75 @@ def main() -> None:
     # Companion LAN HTTPS server so Android/iOS browsers allow microphone & webcam on Wi-Fi
     https_server = None
     https_port = 5443 if int(args.port) == 5555 else int(args.port) + 1000
-    try:
+
+    def start_https_server() -> WSGIServer | None:
+        """Start the HTTPS server with a certificate for the current LAN IP."""
         cert_pair = ensure_local_cert(k.ip)
-        if cert_pair is not None:
-            cert_path, key_path = cert_pair
-            https_server = WSGIServer(
-                ("0.0.0.0", https_port),
-                app,
-                keyfile=key_path,
-                certfile=cert_path,
-                log=None,
-                error_log=logging.getLogger(),
-                environ={"SERVER_NAME": k.ip},
-            )
-            https_server.start()
-            app.config["PALCO_HTTPS_PORT"] = https_port
-            if args.url is None:
-                host_for_url = socket.getfqdn().lower() if k.prefer_hostname else k.ip
-                k.url = append_base_path_to_url(
-                    f"https://{host_for_url}:{https_port}", k.url_base_path
-                )
-                k.generate_qr_code()
+        if cert_pair is None:
+            return None
+        cert_path, key_path = cert_pair
+        server = WSGIServer(
+            ("0.0.0.0", https_port),
+            app,
+            keyfile=key_path,
+            certfile=cert_path,
+            log=None,
+            error_log=logging.getLogger(),
+            environ={"SERVER_NAME": k.ip},
+        )
+        server.start()
+        return server
+
+    def refresh_guest_url() -> None:
+        """Rebuild the guest URL and QR code from the current IP and HTTPS state."""
+        if args.url is not None:
+            return
+        if https_server is None:
+            k.url = k.get_url()
+        else:
+            host_for_url = socket.getfqdn().lower() if k.prefer_hostname else k.ip
+            k.url = append_base_path_to_url(f"https://{host_for_url}:{https_port}", k.url_base_path)
+        k.generate_qr_code()
+
+    try:
+        https_server = start_https_server()
+        app.config["PALCO_HTTPS_PORT"] = https_port if https_server else None
+        if https_server:
+            refresh_guest_url()
             logging.info(
                 f"Palco Livre HTTPS (padrão para celulares e microfone) ativo em https://{k.ip}:{https_port}"
             )
     except OSError as exc:
         logging.warning(f"Nao foi possivel iniciar servidor HTTPS na porta {https_port}: {exc}")
         app.config["PALCO_HTTPS_PORT"] = None
+
+    def follow_network_changes(interval: float = 5.0) -> None:
+        """Keep IP, URL, QR code and HTTPS certificate in sync when the Wi-Fi/network changes."""
+        nonlocal https_server
+        while True:
+            sleep(interval)
+            try:
+                new_ip = get_ip(k.platform)
+                # 127.x means no network right now; keep the last URL until one returns.
+                if new_ip == k.ip or new_ip.startswith("127."):
+                    continue
+                logging.info(f"Rede alterada: {k.ip} -> {new_ip}. Atualizando QR Code e URL.")
+                k.ip = new_ip
+                if https_server is not None:
+                    https_server.stop()
+                    https_server = None
+                try:
+                    https_server = start_https_server()
+                except OSError as exc:
+                    logging.warning(f"Nao foi possivel reiniciar o servidor HTTPS: {exc}")
+                app.config["PALCO_HTTPS_PORT"] = https_port if https_server else None
+                refresh_guest_url()
+                with app.app_context():
+                    broadcast_event("network_changed", {"url": k.url})
+            except Exception:
+                logging.exception("Falha ao acompanhar mudanca de rede")
+
+    spawn(follow_network_changes)
 
     # Handle sigterm, apparently cherrypy won't shut down without explicit handling
     # signal.signal(signal.SIGTERM, lambda signum, stack_frame: k.stop())

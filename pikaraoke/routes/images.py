@@ -19,7 +19,7 @@ images_bp = Blueprint("images", __name__)
 def qrcode():
     """Get QR code image for the web interface URL."""
     k = get_karaoke_instance()
-    return send_file(k.qr_code_path, mimetype="image/png")
+    return send_file(k.qr_code_path, mimetype="image/png", max_age=0)
 
 
 @images_bp.route("/logo")

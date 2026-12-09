@@ -114,12 +114,12 @@
 
 	<div class="info-card info-join">
 		<div class="info-qr">
-			<img id="qr-img" src="{{ url_for('images.qrcode') }}" alt="{{ url }}" style="image-rendering: pixelated" />
+			<img id="qr-img" class="guest-qr" src="{{ url_for('images.qrcode') }}" alt="{{ url }}" style="image-rendering: pixelated" />
 		</div>
 		<div class="info-join-text">
 			{# MSG: Explains the QR code and web address beside it, which let another person open Pikaraoke on their own phone. #}
 			<p class="info-join-help">{% trans %}Scan the code or open this address to join in.{% endtrans %}</p>
-			<p class="info-url">{{ url }}</p>
+			<p class="info-url guest-url">{{ url }}</p>
 		</div>
 	</div>
 

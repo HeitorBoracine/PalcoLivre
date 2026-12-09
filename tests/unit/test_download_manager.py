@@ -876,3 +876,48 @@ class TestDownloadManagerSpecialCharacters:
         )
 
         queue_manager.enqueue.assert_called_once_with(file_path, "TestUser", log_action=False)
+
+
+class TestDownloadManagerCancel:
+    """Tests for cancelling pending and active downloads."""
+
+    @patch("flask_babel._", side_effect=lambda x: x)
+    def test_cancel_pending_removes_it_from_the_visible_list(self, mock_gettext, download_manager):
+        download_manager.queue_download("https://youtube.com/watch?v=dQw4w9WgXcQ")
+        pending = download_manager.pending_downloads[0]
+
+        assert download_manager.cancel_download(pending["id"]) is True
+
+        assert download_manager.pending_downloads == []
+        assert pending["cancelled"] is True
+
+    def test_cancel_unknown_id_is_refused(self, download_manager):
+        assert download_manager.cancel_download("nope") is False
+
+    @patch("pikaraoke.lib.download_manager._kill_process_tree")
+    def test_cancel_active_kills_the_process_and_flags_it(self, mock_kill, download_manager):
+        download_manager.active_download = {"id": "abc", "status": "downloading"}
+        download_manager._process = MagicMock()
+
+        assert download_manager.cancel_download("abc") is True
+
+        mock_kill.assert_called_once_with(download_manager._process)
+        assert download_manager._cancel_active is True
+
+    @patch("flask_babel._", side_effect=lambda x: x)
+    @patch("subprocess.Popen")
+    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    def test_cancelled_active_download_is_neither_retried_nor_an_error(
+        self, mock_build_cmd, mock_popen, mock_gettext, download_manager
+    ):
+        mock_build_cmd.return_value = ["yt-dlp", "url"]
+        process = MagicMock()
+        process.stdout.readline.return_value = ""
+        process.poll.return_value = 1
+        mock_popen.return_value = process
+        download_manager._cancel_active = True
+
+        download_manager._execute_download(make_request())
+
+        assert download_manager.download_errors == []
+        assert download_manager.download_queue.empty()

@@ -136,6 +136,17 @@ def _resolve_queued_song_path(k, raw_song: str) -> str:
     return decoded
 
 
+def _play_queued_song_now(k, song: str) -> None:
+    """Move a queued song to the head and start it, replacing whatever is playing."""
+    k.queue_manager.move_to_top(song)
+    title = k.song_manager.display_name_from_path(song)
+    k.events.emit("notification", f"Tocando agora: {title}", "info")
+    # Arm instant start (bypasses splash_delay and works even if autoplay is off)
+    k.playback_controller.request_start()
+    if k.playback_controller.is_playing:
+        k.playback_controller.skip(log_action=False)
+
+
 @queue_api_bp.route("/api/queue/edit", methods=["POST"])
 @queue_api_bp.arguments(QueueEditQuery, location="query")
 def queue_edit(query):
@@ -152,14 +163,7 @@ def queue_edit(query):
     if action == "play_now":
         if not k.queue_manager.is_song_in_queue(song):
             return jsonify({"success": False})
-        # Move to position 0 (head of queue) if not already there
-        k.queue_manager.move_to_top(song)
-        title = k.song_manager.display_name_from_path(song)
-        k.events.emit("notification", f"Tocando agora: {title}", "info")
-        # Arm instant start (bypasses splash_delay and works even if autoplay is off)
-        k.playback_controller.request_start()
-        if k.playback_controller.is_playing:
-            k.playback_controller.skip(log_action=False)
+        _play_queued_song_now(k, song)
         return jsonify({"success": True})
     if action == "top":
         success = k.queue_manager.move_to_top(song)
@@ -292,12 +296,36 @@ def enqueue_form(form):
     return _do_enqueue(form["song_to_add"], form["song_added_by"])
 
 
+@queue_api_bp.route("/api/enqueue/play-now", methods=["POST"])
+@queue_api_bp.arguments(EnqueueForm, location="form")
+def play_library_song_now(form):
+    """Queue a library song if needed and play it immediately (admin only)."""
+    k = get_karaoke_instance()
+    song = form["song_to_add"]
+    if not k.queue_manager.is_song_in_queue(song):
+        response = _do_enqueue(song, form["song_added_by"])
+        result = response.get_json() if isinstance(response, Response) else None
+        if result is None or result["success"][0] is not True:
+            return response
+    _play_queued_song_now(k, song)
+    return jsonify({"song": k.song_manager.display_name_from_path(song), "success": [True, ""]})
+
+
 @queue_api_bp.route("/api/queue/downloads")
 @public
 def get_current_downloads():
     """Get the status of current and pending downloads."""
     k = get_karaoke_instance()
     return jsonify(k.download_manager.get_downloads_status())
+
+
+@queue_api_bp.route("/api/queue/downloads/<download_id>/cancel", methods=["POST"])
+def cancel_download(download_id):
+    """Cancel a pending download or stop the one in progress (admin only)."""
+    k = get_karaoke_instance()
+    if k.download_manager.cancel_download(download_id):
+        return jsonify({"success": True})
+    return jsonify({"success": False, "error": "Download not found"}), 404
 
 
 @queue_api_bp.route("/api/queue/downloads/errors/<error_id>", methods=["DELETE"])

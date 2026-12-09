@@ -218,6 +218,7 @@ class Karaoke:
         # Experimental launch-only gate: must be re-passed each run, never persisted to config.
         self.enable_mic_passthrough = enable_mic_passthrough
         self.download_path = download_path
+        self._startup_download_path = download_path
         self.log_level = log_level
         self.youtubedl_proxy = youtubedl_proxy
         self.additional_ytdl_args = additional_ytdl_args
@@ -237,6 +238,7 @@ class Karaoke:
         # Load all preference-driven attributes from config (with CLI overrides as fallback)
         cli_args = {k: v for k, v in locals().items() if k != "self"}
         self._load_preferences(**cli_args)
+        self._apply_saved_library_path()
 
         # Log the settings to debug level
         self.log_settings_to_debug()
@@ -425,6 +427,48 @@ class Karaoke:
             self.events.emit("sync_finished")
             if not os.environ.get("PYTEST_CURRENT_TEST"):
                 self.standardize_library_async(force=False)
+
+    def _apply_saved_library_path(self) -> None:
+        """Use the song folder chosen in the web UI over the startup one, if it still exists."""
+        saved = self.library_path  # pylint: disable=no-member
+        if not saved:
+            return
+        if os.path.isdir(saved):
+            self.download_path = saved
+        else:
+            logging.warning(
+                f"Pasta de músicas salva não encontrada ({saved}); usando {self.download_path}"
+            )
+
+    def change_library_path(self, new_path: str) -> tuple[bool, str]:
+        """Point the library at another folder and rescan it.
+
+        An empty path goes back to the folder the app was started with. The scanner
+        already treats a changed folder as intentional, so nothing is flagged as a
+        mass deletion.
+
+        Returns:
+            (success, message) for the UI.
+        """
+        new_path = new_path.strip()
+        target = os.path.abspath(os.path.expanduser(new_path or self._startup_download_path))
+        try:
+            os.makedirs(target, exist_ok=True)
+        except OSError as exc:
+            logging.error(f"Could not use library folder {target}: {exc}")
+            return False, f"Não foi possível usar essa pasta: {exc.strerror or exc}"
+        if not os.access(target, os.W_OK):
+            return False, "Sem permissão para gravar nessa pasta."
+        if os.path.normcase(target) == os.path.normcase(os.path.abspath(self.download_path)):
+            return True, "A biblioteca já usa essa pasta."
+
+        self.download_path = target
+        self.song_manager.download_path = target
+        self.download_manager.set_download_path(target)
+        self.preferences.set("library_path", "" if not new_path else target)
+        logging.info(f"Library folder changed to {target}")
+        self.sync_library()
+        return True, f"Pasta de músicas alterada para {target}"
 
     def _load_preferences(self, **cli_overrides: Any) -> None:
         """Load preference-driven attributes from config file.

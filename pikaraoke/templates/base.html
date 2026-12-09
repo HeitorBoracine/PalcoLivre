@@ -33,6 +33,8 @@
       singersUrl: "{% if not blank_page %}{{ url_for('sessions_api.get_singers') }}{% endif %}",
       // Likewise: the splash page renders no add links.
       enqueueUrl: "{% if not blank_page %}{{ url_for('queue_api.enqueue_form') }}{% endif %}",
+      // Likewise: the splash page renders no play-now controls.
+      playNowUrl: "{% if not blank_page %}{{ url_for('queue_api.play_library_song_now') }}{% endif %}",
       // Likewise: the splash page renders no favourite controls.
       favouriteUrl: "{% if not blank_page %}{{ url_for('singers_api.set_favourite') }}{% endif %}",
       // Likewise: the splash page has no identity dialog to rename from.
@@ -463,6 +465,11 @@
       };
       window.socket.on("preferences_update", window.palcoPrefsSyncHandler);
       window.socket.on("preferences_reset", window.palcoPrefsResetHandler);
+      // The server moved to another network: refresh the guest URL and QR code in place.
+      window.socket.on("network_changed", function (data) {
+        $(".guest-url").text(data.url);
+        $(".guest-qr").attr("src", window.pikaraokeConfig.basePath + "/qrcode?t=" + Date.now());
+      });
     }
 
     // Keeps the singer field in step with the session, over a socket that
@@ -497,17 +504,29 @@
     // survive a decode here. A POST, never a GET, so a prefetcher, link preview or
     // proxy retry cannot queue a song unasked. Shared by the add links and the
     // row-options modal, so the two cannot drift.
-    window.enqueueSong = function (encodedPath) {
+    function postSong(url, encodedPath, onlyFailures) {
       resolveSinger().done(function (name, changed) {
         var body = "song_to_add=" + encodedPath + "&song_added_by=" + encodeURIComponent(name);
-        $.post(window.pikaraokeConfig.enqueueUrl, body, function (data) {
+        $.post(url, body, function (data) {
           // {# MSG: Notification shown after trying to add a song to the queue. The song name comes after this string. #}
-          showNotification(data.success[1], data.success[0] ? "is-success" : "is-danger");
+          if (data.success[0] ? !onlyFailures : true) {
+            showNotification(data.success[1], data.success[0] ? "is-success" : "is-danger");
+          }
           if (changed && window.spaNavigation) {
             window.spaNavigation.rerender();
           }
         });
       });
+    }
+
+    window.enqueueSong = function (encodedPath) {
+      postSong(window.pikaraokeConfig.enqueueUrl, encodedPath, false);
+    };
+
+    // Replaces whatever is playing with this song. The server announces success
+    // itself ("Tocando agora"), so only a refusal is toasted here.
+    window.playSongNow = function (encodedPath) {
+      postSong(window.pikaraokeConfig.playNowUrl, encodedPath, true);
     };
 
     // Star or unstar a song for this device's cookie singer (else the Join in
@@ -767,6 +786,13 @@
         e.preventDefault();
         var $modal = $("#song-options-modal").removeClass("is-active");
         window.enqueueSong($modal.data("song"));
+      });
+
+      $(document).off("click", "#song-options-modal #opt-play-now");
+      $(document).on("click", "#song-options-modal #opt-play-now", function (e) {
+        e.preventDefault();
+        var $modal = $("#song-options-modal").removeClass("is-active");
+        window.playSongNow($modal.data("song"));
       });
 
       // Deleting the file from the library: confirmed first, then the row goes.

@@ -136,6 +136,12 @@ class Browser:
                     "--disable-background-networking",
                     "--check-for-update-interval=31536000",
                     "--password-store=basic",
+                    # The TV window is often covered by the operator's window; without
+                    # these Chromium freezes its timers and animation frames, so pause
+                    # and skip would not land until the window got focus back.
+                    "--disable-backgrounding-occluded-windows",
+                    "--disable-renderer-backgrounding",
+                    "--disable-background-timer-throttling",
                 ]
             )
 

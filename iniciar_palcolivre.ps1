@@ -4,6 +4,9 @@ $ProjectDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $VenvPython = Join-Path $ProjectDir ".venv\Scripts\python.exe"
 $SongsDir = Join-Path $ProjectDir "musicas"
 
+# Recarrega o PATH do sistema: programas instalados depois que o terminal abriu (ex.: FFmpeg) ficam visiveis
+$env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+
 if (-not (Test-Path $SongsDir)) {
     New-Item -ItemType Directory -Path $SongsDir | Out-Null
 }

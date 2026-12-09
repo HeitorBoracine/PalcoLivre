@@ -82,6 +82,19 @@
     });
   }
 
+  function toggleScoringHelp(open) {
+    var $modal = $("#op-scoring-help-modal");
+    if (open) {
+      var current = $("#op-scoring-mode").val();
+      $modal.find("details").prop("open", false);
+      $modal.find("[data-scoring-mode]").each(function () {
+        var isCurrent = $(this).data("scoring-mode") === current;
+        $(this).toggleClass("op-mode-current", isCurrent).prop("open", isCurrent);
+      });
+    }
+    $modal.toggleClass("is-active", open);
+  }
+
   function renderScoringConfig(sc) {
     $("#op-scoring-mode").val(sc.mode || "party");
     $("#op-server-mic-toggle").prop("checked", !!sc.server_mic_enabled);
@@ -154,6 +167,8 @@
 
     $("#op-scoring-mode, #op-mic-device, #op-server-mic-toggle, #op-moderate-comments, #op-show-comments, #op-show-reactions")
       .on("change", function () { saveScoringConfig(); });
+    $("#op-scoring-help-btn").on("click", function () { toggleScoringHelp(true); });
+    $("#op-scoring-help-modal").on("click", ".modal-background, [data-close-scoring-help]", function () { toggleScoringHelp(false); });
 
     $("#op-calibrate-btn").on("click", function () {
       $.post(window.pikaraokeConfig.basePath + "/api/party/scoring/calibrate").done(function (res) {
@@ -249,7 +264,7 @@
 <div class="op-banner">
   <div class="op-banner-text">
     <strong>📺 Modo Duas Telas (Operador)</strong>
-    <span class="op-banner-sub">Deixe a janela da TV em <code>/splash</code> e controle a festa inteira por aqui! URL dos convidados: <strong class="has-text-warning">{{ url }}</strong></span>
+    <span class="op-banner-sub">Deixe a janela da TV em <code>/splash</code> e controle a festa inteira por aqui! URL dos convidados: <strong class="has-text-warning guest-url">{{ url }}</strong></span>
   </div>
   <div class="op-banner-actions">
     <button id="op-standardize-library" type="button" class="op-btn is-green" title="Padronizar Títulos das músicas">
@@ -350,7 +365,10 @@
     </div>
 
     <div class="op-field">
-      <label class="op-field-label">Modo de Pontuação</label>
+      <div class="is-flex is-justify-content-space-between is-align-items-center">
+        <label class="op-field-label">Modo de Pontuação</label>
+        <button type="button" id="op-scoring-help-btn" class="op-help-btn" title="Como a nota é calculada em cada modo" aria-label="Como a nota é calculada em cada modo"><i class="ph ph-question"></i><span>Como funciona</span></button>
+      </div>
       <div class="select is-small is-fullwidth">
         <select id="op-scoring-mode">
           {% for key, m in scoring_modes.items() %}
@@ -408,7 +426,93 @@
   </div>
 </div>
 
+
+<div id="op-scoring-help-modal" class="modal">
+  <div class="modal-background"></div>
+  <div class="modal-card" style="max-width: 760px; width: calc(100vw - 32px);">
+    <header class="modal-card-head">
+      <p class="modal-card-title is-size-5">Como funciona a pontuação</p>
+      <button class="delete" aria-label="Fechar" data-close-scoring-help></button>
+    </header>
+    <section class="modal-card-body content is-size-6 px-5 py-4">
+      <p class="is-size-7 has-text-grey-light mb-3">Toque em cada tópico para ver os detalhes.</p>
+      <p class="op-acc-group">Como a sua voz vira nota (vale para todos os modos)</p>
+      <details class="op-acc">
+        <summary>1. O sistema escuta o microfone</summary>
+        <div class="op-acc-body"><p>Ele ouve o microfone (do computador ou do celular) em pedacinhos de cerca de 64 milissegundos, mais ou menos 31 análises por segundo.</p></div>
+      </details>
+      <details class="op-acc">
+        <summary>2. Descobre a nota que você canta</summary>
+        <div class="op-acc-body"><p>Um algoritmo chamado <strong>YIN</strong> procura o quanto o som se repete no tempo e, com isso, calcula a frequência da sua voz em Hz. Essa frequência é convertida em nota musical (por exemplo, 440 Hz = Lá).</p><p>Junto vem a <strong>confiança</strong> (0 a 100%): quanto o som é um tom limpo e firme, e não ruído, sopro ou fala.</p></div>
+      </details>
+      <details class="op-acc">
+        <summary>3. Decide se o pedacinho vale</summary>
+        <div class="op-acc-body"><p>Só conta se todas estas condições forem verdadeiras:</p><ul><li>o volume passa do limite de ruído (botão Calibrar Ruído);</li><li>a voz está pelo menos 40% acima do ruído de fundo;</li><li>a nota está acima de 65 Hz;</li><li>a confiança é de pelo menos 30%.</li></ul><p>Os primeiros 2,5 segundos da música são ignorados. Silêncio e trechos sem tom <em>não penalizam</em>: ficam fora da média.</p></div>
+      </details>
+      <details class="op-acc">
+        <summary>4. Dá uma nota a cada pedacinho</summary>
+        <div class="op-acc-body"><p>Cada pedacinho válido recebe uma nota de 0 a 100%. É aqui que os modos diferem (veja o grupo "Os modos" mais abaixo).</p></div>
+      </details>
+      <details class="op-acc">
+        <summary>5. Calcula a nota final</summary>
+        <div class="op-acc-body"><p>A nota final é a <strong>média de todos os pedacinhos</strong>, com uma curva amigável: a média é elevada a 0,72, o que ajuda quem canta razoavelmente.</p><ul><li>média 30% vira 42 pontos;</li><li>média 50% vira 61;</li><li>média 70% vira 77.</li></ul><p>Se você cantou pelo menos cerca de meio segundo, a nota mínima é 15.</p></div>
+      </details>
+      <details class="op-acc">
+        <summary>6. Conceito (letra)</summary>
+        <div class="op-acc-body"><p>S+ (95 ou mais), S (88), A (80), B (70), C (55), D (abaixo de 55).</p></div>
+      </details>
+      <p class="op-acc-group">Gabarito: comparar com a melodia da música</p>
+      <details class="op-acc">
+        <summary>O que é o gabarito</summary>
+        <div class="op-acc-body"><p>É um arquivo de notas no formato <strong>UltraStar (.txt)</strong> com o mesmo nome do vídeo (ou um <code>notes.txt</code> na mesma pasta). Com ele, o sistema sabe qual nota deveria ser cantada em cada instante e compara com a sua.</p><p>Para músicas do YouTube normalmente <strong>não há gabarito</strong>. Nesse caso o sistema não sabe qual é a nota certa da música e avalia só a qualidade da sua voz.</p><p>Mesmo sem gabarito, o app analisa o áudio da música para detectar quando o microfone está captando a caixa de som em vez de você. Se a nota captada destoa da música, a nota daquele trecho é reduzida em até 35%.</p></div>
+      </details>
+      <details class="op-acc">
+        <summary>Cálculo COM gabarito (cada pedacinho)</summary>
+        <div class="op-acc-body"><p>Mede a distância em semitons entre a sua nota e a da música, <strong>ignorando a oitava</strong> (quem canta uma oitava acima ou abaixo não é punido).</p><p>Nota do pedacinho = 1 - distância / 2. Nota idêntica = 100%, 1 semitom de diferença = 50%, 2 semitons ou mais = 0%.</p></div>
+      </details>
+      <details class="op-acc">
+        <summary>Cálculo SEM gabarito (cada pedacinho)</summary>
+        <div class="op-acc-body"><ul><li><strong>40% clareza do tom:</strong> a confiança do detector. Confiança 30% vale 0 e 90% ou mais vale 100%.</li><li><strong>30% limpeza:</strong> quão perto você está do centro de uma nota exata (tolerância de cerca de 67 centésimos de semitom), multiplicada pela clareza. Voz arrastando entre notas perde pontos.</li><li><strong>30% musicalidade:</strong> metade pela variedade melódica das últimas notas (ficar numa nota só ou saltar demais perde pontos) e metade pelo intervalo em relação à nota anterior (segurar a nota = 70%, subir ou descer até 5 semitons = 100%, de 5 a 8 = 50%, mais que isso = 20%).</li></ul><p class="is-size-7"><em>Atenção: sem gabarito, o sistema premia cantar limpo e com melodia natural, mas não confere se a nota é a mesma da música.</em></p></div>
+      </details>
+      <p class="op-acc-group">Os modos</p>
+      <details class="op-acc" data-scoring-mode="party">
+        <summary>Modo Festa (Mic + Plateia)</summary>
+        <div class="op-acc-body"><p>Cada pedacinho é avaliado como descrito acima (com gabarito se existir, senão sem). A nota final mistura três coisas:</p><ul><li><strong>70% microfone + 30% plateia</strong> (média das estrelas dadas pelos celulares, 5 estrelas = 100);</li><li>um <strong>bônus de reações de -10 a +10 pontos</strong>: palmas e emojis positivos somam, reações negativas subtraem.</li></ul><p>Se ninguém votar, vale o microfone mais o bônus. Se você quase não cantou, vale a plateia mais o bônus. Se não houve microfone nem votos, a nota é sorteada, só por diversão.</p></div>
+      </details>
+      <details class="op-acc" data-scoring-mode="pitch">
+        <summary>Afinação Precisa</summary>
+        <div class="op-acc-body"><p>O modo mais objetivo. Com gabarito, vale a comparação de notas (1 semitom de erro já corta metade). Sem gabarito, vale a avaliação de clareza, limpeza e musicalidade.</p><p>A nota final é <strong>só a do microfone</strong>: votos e reações da plateia não entram.</p></div>
+      </details>
+      <details class="op-acc" data-scoring-mode="contour">
+        <summary>Contorno Melódico</summary>
+        <div class="op-acc-body"><p>Não exige a nota exata, e sim o <strong>desenho da melodia</strong>.</p><ul><li><strong>Com gabarito:</strong> compara os últimos movimentos da sua voz (subiu, desceu, quanto) com os da melodia original. Quanto mais parecido o desenho, maior a nota, mesmo cantando mais grave ou mais agudo.</li><li><strong>Sem gabarito:</strong> 55% variedade melódica + 45% qualidade dos intervalos.</li></ul><p>Perdoa quem canta em outro tom. Nota final só do microfone.</p></div>
+      </details>
+      <details class="op-acc" data-scoring-mode="interval">
+        <summary>Intervalos Musicais</summary>
+        <div class="op-acc-body"><p>Olha a <strong>distância entre uma nota e a seguinte</strong>, não a nota em si.</p><ul><li><strong>Com gabarito:</strong> compara o salto que você deu com o salto da melodia (nota = 1 - diferença / 4 semitons).</li><li><strong>Sem gabarito:</strong> 65% qualidade do intervalo + 35% limpeza do tom.</li></ul><p>Premia quem acerta a "forma" da melodia em qualquer tonalidade. Nota final só do microfone.</p></div>
+      </details>
+      <details class="op-acc" data-scoring-mode="streak">
+        <summary>Combo / Sequência</summary>
+        <div class="op-acc-body"><p>Usa a mesma avaliação base da Afinação Precisa, mas acrescenta um combo:</p><ul><li>cada pedacinho com nota de 45% ou mais aumenta a sequência e soma um bônus de até 40 pontos percentuais (sequência / 75, limitada a 30 acertos seguidos);</li><li>um pedacinho abaixo de 45% zera a sequência.</li></ul><p>Quem canta firme por muito tempo é recompensado, e um tropeço custa o combo. Nota final só do microfone.</p></div>
+      </details>
+    </section>
+  </div>
+</div>
+
 <style>
+  .op-help-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: none; border: 0; padding: 0; cursor: pointer;
+    font-size: 0.8rem; color: #38bdf8;
+  }
+  .op-help-btn:hover { text-decoration: underline; }
+  .op-help-btn i { font-size: 1rem; }
+  .op-acc { border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; }
+  .op-acc > summary { cursor: pointer; font-weight: 600; }
+  .op-acc[open] > summary { margin-bottom: 8px; }
+  .op-acc-body > :last-child { margin-bottom: 0; }
+  .op-acc-group { font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: #38bdf8; margin: 18px 0 8px; font-weight: 700; }
+  #op-scoring-help-modal .op-mode-current { outline: 2px solid var(--bulma-info, #3e8ed0); }
   /* ---- Operator deck: breathing room and modern controls ---- */
   .op-banner {
     display: flex;

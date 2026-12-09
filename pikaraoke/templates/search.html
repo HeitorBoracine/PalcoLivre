@@ -244,9 +244,14 @@
 
 		const SEARCH_STORAGE_KEY = "palcolivre_search_state_v1";
 
+		// The search lives in sessionStorage: it outlasts a reload and a tab switch, but
+		// not closing the tab or logging out, so each visit starts with an empty search.
+		// Earlier versions kept it in localStorage for good; that copy is dropped.
+		try { localStorage.removeItem(SEARCH_STORAGE_KEY); } catch (_e) {}
+
 		function loadPersistedSearchState() {
 			try {
-				const raw = localStorage.getItem(SEARCH_STORAGE_KEY);
+				const raw = sessionStorage.getItem(SEARCH_STORAGE_KEY);
 				if (!raw) return null;
 				const parsed = JSON.parse(raw);
 				if (parsed && typeof parsed === "object") return parsed;
@@ -256,7 +261,7 @@
 
 		function persistSearchState() {
 			try {
-				localStorage.setItem(
+				sessionStorage.setItem(
 					SEARCH_STORAGE_KEY,
 					JSON.stringify({
 						draftQuery: searchState.draftQuery || "",
@@ -568,7 +573,7 @@ saveLaterBtn;
 			searchState.hasMore = false;
 			searchState.nextOffset = 0;
 			searchState.queuedIds = {};
-			try { localStorage.removeItem(SEARCH_STORAGE_KEY); } catch (_e) {}
+			try { sessionStorage.removeItem(SEARCH_STORAGE_KEY); } catch (_e) {}
 			searchInput.value = "";
 			renderSearchStateIntoDom();
 			searchInput.focus();
@@ -1265,7 +1270,7 @@ restoreChoice($a);
 						type="text"
 						placeholder="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 					/>
-					<div class="has-text-right mt-2">
+					<div class="is-flex is-flex-wrap-wrap is-justify-content-flex-end is-gap-2 mt-3">
 						{# MSG: Button which downloads a song and puts it straight in the queue. #}
 						<button class="button is-success direct-download" disabled data-queue="1">
 							<span class="icon"><i class="ph ph-plus-circle"></i></span>

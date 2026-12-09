@@ -35,17 +35,26 @@ def _run(pid: int, ico_path: str, timeout_s: float) -> None:
         small = user32.LoadImageW(None, ico_path, 1, 16, 16, 0x10)
         if not big and not small:
             return
-        done: set[int] = set()
+        # Catch the window the moment Chrome creates it (even before it is shown), so
+        # the taskbar never flashes Chrome's icon: poll fast until it appears, keep
+        # re-applying briefly (Chrome sets its own icon and ID while starting), then
+        # only refresh the icon now and then.
         deadline = time.monotonic() + timeout_s
+        settled_at: float | None = None
         while time.monotonic() < deadline:
-            for hwnd in _top_windows_of(pid):
-                # Chrome may repaint its own icon as the page loads, so re-apply a few times.
+            windows = _top_windows_of(pid)
+            for hwnd in windows:
                 user32.SendMessageW(hwnd, 0x0080, 1, big)  # WM_SETICON, ICON_BIG
                 user32.SendMessageW(hwnd, 0x0080, 0, small)  # ICON_SMALL
-                if hwnd not in done:
-                    _set_app_id(hwnd, AUMID)
-                    done.add(hwnd)
-            time.sleep(2.0 if done else 0.5)
+                _set_app_id(hwnd, AUMID)
+            if windows and settled_at is None:
+                settled_at = time.monotonic()
+            if settled_at is None:
+                time.sleep(0.005)
+            elif time.monotonic() - settled_at < 3.0:
+                time.sleep(0.02)
+            else:
+                time.sleep(2.0)
     except Exception as exc:  # noqa: BLE001 - cosmetic only
         logging.debug(f"Could not set the window icon: {exc}")
 
@@ -58,10 +67,10 @@ def _top_windows_of(pid: int) -> list[int]:
     def cb(hwnd, _lparam):
         owner = wintypes.DWORD(0)
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == pid and user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4):
+        if owner.value == pid and not user32.GetWindow(hwnd, 4):
             buf = ctypes.create_unicode_buffer(64)
             user32.GetClassNameW(hwnd, buf, 64)
-            if buf.value == "Chrome_WidgetWin_1" and user32.GetWindowTextLengthW(hwnd) > 0:
+            if buf.value == "Chrome_WidgetWin_1":
                 found.append(hwnd)
         return True
 

@@ -106,6 +106,7 @@ function makeMediaFake() {
 // The DOM ids splash.js looks up, mirroring the splash template.
 const TEMPLATE = `
   <div id="top-container"></div>
+  <div id="party-reactions-layer"></div>
   <div id="bottom-container"></div>
   <div id="video-container">
     <video id="video" playsinline webkit-playsinline>

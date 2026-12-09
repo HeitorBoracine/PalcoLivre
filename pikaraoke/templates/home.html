@@ -157,8 +157,11 @@
 		// Quick actions stay visible in every state (playing, pending, or idle) so guests
 		// never lose access to Search, Library, Playlists, or Live Mic when a song starts.
 		$("#home-signpost").show();
-		// Live reactions, star voting, and TV comments only appear while a song is playing.
-		$("#party-live-box").toggle(playing);
+		// Live reactions, star voting, and TV comments show as soon as a song is queued,
+		// but stay locked until it actually starts playing.
+		$("#party-live-box").toggle(!idle).toggleClass("is-locked", !playing);
+		$("#party-live-box").find("button, input").prop("disabled", !playing);
+		$("#party-live-lock").toggle(!playing);
 
 		// Progress bar: on screen whenever there is a focus song - an empty track
 		// before playback, filling once a position and duration arrive. Seed from
@@ -863,6 +866,11 @@
 				🎤 <strong id="home-live-note-val">--</strong> · <strong id="home-live-score-val">0</strong> pts
 			</span>
 		</div>
+
+		<p id="party-live-lock" class="party-live-lock" style="display: none">
+			<span class="icon"><i class="ph ph-lock-simple"></i></span>
+			Disponível quando a música começar a tocar.
+		</p>
 
 		{# Only when two or more people sing at once: who the reactions and stars go to. #}
 		<div id="vote-target-bar" class="vote-target-bar" style="display: none">

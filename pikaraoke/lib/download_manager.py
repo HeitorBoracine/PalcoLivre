@@ -112,6 +112,16 @@ def _use_spare_capacity(process: subprocess.Popen) -> None:
         logging.debug(f"Could not lower download priority: {e}")
 
 
+def _kill_process_tree(process: subprocess.Popen) -> None:
+    """Stop yt-dlp and the ffmpeg it may have spawned for the merge."""
+    try:
+        for child in psutil.Process(process.pid).children(recursive=True):
+            child.kill()
+    except psutil.Error as e:
+        logging.debug(f"Could not stop download children: {e}")
+    process.kill()
+
+
 class DownloadManager:
     """Manages a queue of video downloads, processing them serially.
 
@@ -156,6 +166,12 @@ class DownloadManager:
         self.active_download: dict | None = None
         self._worker: Greenlet | None = None
         self._is_downloading: bool = False  # Track if a download is currently in progress
+        self._process: subprocess.Popen | None = None  # yt-dlp of the active download
+        self._cancel_active: bool = False
+
+    def set_download_path(self, download_path: str) -> None:
+        """Save future downloads to another folder (a download in progress finishes in the old one)."""
+        self._download_path = download_path
 
     def start(self) -> None:
         """Start the download worker greenlet.
@@ -195,6 +211,29 @@ class DownloadManager:
             printed_at is None or monotonic() - printed_at > STALE_PROGRESS_SECONDS
         )
         return active
+
+    def cancel_download(self, download_id: str) -> bool:
+        """Cancel a pending download, or stop the active one.
+
+        A pending request cannot be pulled out of the Queue, so it is flagged and the
+        worker skips it when it comes up.
+
+        Returns:
+            True if a download with that ID was found.
+        """
+        active = self.active_download
+        if active and active.get("id") == download_id:
+            self._cancel_active = True
+            if self._process is not None:
+                _kill_process_tree(self._process)
+            return True
+
+        request = next((r for r in self.pending_downloads if r["id"] == download_id), None)
+        if request is None:
+            return False
+        request["cancelled"] = True
+        self.pending_downloads.remove(request)
+        return True
 
     def remove_error(self, error_id: str) -> bool:
         """Remove an error from the list by ID.
@@ -276,6 +315,7 @@ class DownloadManager:
             self._events.emit("download_started")
 
         download_data = {
+            "id": str(uuid.uuid4()),
             "video_url": video_url,
             "enqueue": enqueue,
             "user": user,
@@ -297,18 +337,23 @@ class DownloadManager:
         while True:
             download_request = self.download_queue.get()
 
-            # Remove from shadow queue
-            # Note: Since this is a single worker thread and append happens on main thread,
-            # we simply pop the first item as it corresponds to FIFO queue.
-            # In a multi-worker scenario, this would need a lock.
-            if self.pending_downloads:
-                self.pending_downloads.pop(0)
+            if download_request.get("cancelled"):
+                # Already off the shadow list; only the Queue still holds it.
+                self.download_queue.task_done()
+                if self.download_queue.empty():
+                    self._events.emit("download_stopped")
+                continue
+
+            if download_request in self.pending_downloads:
+                self.pending_downloads.remove(download_request)
 
             self._is_downloading = True
+            self._cancel_active = False
 
             # Initialize active download state
             attempts = download_request["attempts"]
             self.active_download = {
+                "id": download_request["id"],
                 "title": download_request.get("display_title", download_request["video_url"]),
                 "url": download_request["video_url"],
                 "user": download_request["user"],
@@ -350,6 +395,7 @@ class DownloadManager:
             universal_newlines=True,
         )
         _use_spare_capacity(process)
+        self._process = process
 
         output_buffer = []
         final_path = None
@@ -369,6 +415,7 @@ class DownloadManager:
                     self._apply_progress_line(line, video_end)
 
         rc = process.poll()
+        self._process = None
         output = "".join(output_buffer)
         if rc == 0:
             # A retry that succeeds is only diagnosable against the attempt that failed,
@@ -483,6 +530,11 @@ class DownloadManager:
             # has to reach the retry and error card below rather than vanish out of the worker.
             logging.error(f"yt-dlp invocation failed for {video_url}: {e}")
             rc, output, final_path = 1, f"{type(e).__name__}: {e}", None
+
+        if self._cancel_active:
+            # MSG: Message shown after the user cancels a download in progress
+            self._events.emit("notification", _("Download cancelled: %s") % displayed_title)
+            return rc
 
         if rc != 0:
             logging.error(f"yt-dlp stderr: {output}")

@@ -158,6 +158,23 @@
     }
   }
 
+  const NOISE_GATE_KEY = "palco_mic_noise_gate";
+
+  function loadNoiseGate() {
+    try {
+      const value = parseFloat(localStorage.getItem(NOISE_GATE_KEY));
+      return value > 0 ? value : 0;
+    } catch (_e) {
+      return 0;
+    }
+  }
+
+  function saveNoiseGate(value) {
+    try {
+      localStorage.setItem(NOISE_GATE_KEY, String(value));
+    } catch (_e) {}
+  }
+
   class PalcoBrowserMic {
     constructor(socket, onFrame) {
       this.socket = socket;
@@ -172,6 +189,30 @@
       this._wakeLock = null;
       this._boundVisibility = null;
       this._lastEmitTs = 0;
+      this._rmsSamples = null;
+      this.noiseGate = loadNoiseGate();
+    }
+
+    /**
+     * Measures this device's ambient noise for `durationMs` (the singer must stay quiet)
+     * and keeps the result as the minimum volume that counts as singing on this device.
+     * Resolves with the new gate, or null if the microphone is off.
+     */
+    calibrateNoise(durationMs = 2000) {
+      if (!this.active) return Promise.resolve(null);
+      this._rmsSamples = [];
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          const samples = this._rmsSamples || [];
+          this._rmsSamples = null;
+          if (samples.length < 5) return resolve(null);
+          samples.sort((a, b) => a - b);
+          const ambient = samples[Math.floor(samples.length * 0.75)];
+          this.noiseGate = Math.max(0.005, Math.min(0.15, ambient * 1.35));
+          saveNoiseGate(this.noiseGate);
+          resolve(this.noiseGate);
+        }, durationMs);
+      });
     }
 
     _syncGlobalIndicator() {
@@ -262,6 +303,12 @@
     _processSamples(float32Samples) {
       if (!this.active || !this._ctx) return;
       const res = detectYin(float32Samples, this._ctx.sampleRate, 0.65);
+      if (this._rmsSamples) this._rmsSamples.push(res.rms);
+      // Below this device's calibrated noise level: report silence instead of a pitch.
+      if (this.noiseGate && res.rms < this.noiseGate) {
+        res.pitch_hz = 0;
+        res.confidence = 0;
+      }
       const midi = hzToMidi(res.pitch_hz);
       const payload = {
         pitch_hz: Number(res.pitch_hz.toFixed(1)),

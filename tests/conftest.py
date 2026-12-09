@@ -40,6 +40,8 @@ _BASE_TEMPLATE_ENDPOINTS = [
     ("/api/party/scoring/finalize", "party_api.scoring_finalize"),
     ("/api/sessions/singers", "sessions_api.get_singers"),
     ("/api/enqueue", "queue_api.enqueue_form"),
+    ("/api/enqueue/play-now", "queue_api.play_library_song_now"),
+    ("/api/library/path", "library.change_library_path"),
     ("/api/singer/favourite", "singers_api.set_favourite"),
     ("/api/singer/rename", "singers_api.rename_singer"),
 ]

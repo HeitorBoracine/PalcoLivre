@@ -217,6 +217,7 @@ def browse():
         "title": _("Songs"),
         "songs": songs[start_index : start_index + results_per_page],
         "admin": admin,
+        "library_path": os.path.abspath(k.download_path),
         "current_url": current_url,
         "view": "favourites" if in_favourites else ("folders" if in_folders else ""),
         "folder": folder,

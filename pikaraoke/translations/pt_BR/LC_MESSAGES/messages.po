@@ -52,6 +52,11 @@ msgstr "Baixando vídeo: %s"
 msgid "Downloading video: %s"
 msgstr "Baixando vídeo: %s"
 
+#: pikaraoke/lib/download_manager.py
+#, python-format
+msgid "Download cancelled: %s"
+msgstr "Download cancelado: %s"
+
 #: pikaraoke/lib/download_manager.py:492
 msgid "Error downloading song: "
 msgstr "Erro ao baixar a música: "

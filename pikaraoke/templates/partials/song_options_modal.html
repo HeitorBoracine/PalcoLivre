@@ -15,6 +15,13 @@
 			</button>
 		</header>
 		<div class="queue-sheet-body">
+			{# Admin only, like the queue's own Play now: it interrupts the song on stage. #}
+			{% if is_admin() %}
+			<a id="opt-play-now" class="queue-sheet-item" href="#">
+				<span class="sheet-icon is-green"><i class="ph ph-play"></i></span>
+				<span class="sheet-text"><b>Tocar agora</b><small>Substitui a música atual</small></span>
+			</a>
+			{% endif %}
 			<a id="opt-add-queue" class="queue-sheet-item" href="#">
 				<span class="sheet-icon is-green"><i class="ph ph-plus-circle"></i></span>
 				{# MSG: Row-options menu item which adds the song to the queue. #}

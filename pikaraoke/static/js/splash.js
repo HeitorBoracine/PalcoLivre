@@ -46,6 +46,30 @@ const isMediaPlaying = (media) =>
     media.readyState > 2
   );
 
+// Singers on a mic right now. A reaction names who it was aimed at only when there
+// is more than one to choose from, as the phones only offer the choice then too.
+let liveSingers = [];
+
+const reactionAudience = (target) => {
+  if (liveSingers.length < 2) return "";
+  if (!target) return "para todos";
+  const singer = liveSingers.find((s) => s.id === target);
+  return singer ? `para ${singer.name || "Cantor"}` : "";
+};
+
+// jQuery animations run on requestAnimationFrame, which a browser stops in a hidden
+// (covered or minimised) window. A fade whose callback does the real work, such as a
+// pause, would then wait for focus; so a hidden window gets the end state at once.
+const fadeVolume = (media, target, ms, done) => {
+  $(media).stop(true);
+  if (document.hidden) {
+    media.volume = target;
+    if (done) done();
+    return;
+  }
+  $(media).animate({ volume: target }, ms, done);
+};
+
 const formatTime = (seconds) => {
   if (isNaN(seconds)) {
     return "00:00";
@@ -190,10 +214,10 @@ const playBGMusic = async (play) => {
       if (audio.readyState <= 2) await audio.load();
       await audio.play().catch(e => console.log("Autoplay blocked (music)"));
     }
-    $(audio).animate({ volume: PikaraokeConfig.bgMusicVolume }, 2000);
+    fadeVolume(audio, PikaraokeConfig.bgMusicVolume, 2000);
   } else {
     if (audio) {
-      $(audio).animate({ volume: 0 }, 2000, () => audio.pause());
+      fadeVolume(audio, 0, 2000, () => audio.pause());
     }
   }
 }
@@ -423,7 +447,7 @@ const handleNowPlayingUpdate = (np) => {
       np.loading_song.title,
       np.loading_song.user,
       np.loading_song.youtube_id,
-      "Preparando vídeo em alta qualidade..."
+      "Preparando vídeo..."
     );
   } else if (!np.now_playing_url) {
     hideSplashLoading(false);
@@ -702,7 +726,7 @@ const PREFERENCE_EFFECTS = {
   bg_music_volume:     (v) => {
     PikaraokeConfig.bgMusicVolume = v;
     const player = getBackgroundMusicPlayer();
-    if (isMediaPlaying(player)) $(player).animate({ volume: v }, 1000);
+    if (isMediaPlaying(player)) fadeVolume(player, v, 1000);
   },
   screensaver_timeout: (v) => {
     screensaverTimeoutSeconds = v;
@@ -736,6 +760,10 @@ const setupSocketEvents = () => {
     console.log('Socket connected');
     socket.emit("register_splash");
   });
+  socket.on('network_changed', (data) => {
+    $(".guest-url").text(data.url);
+    $(".guest-qr").attr("src", PikaraokeConfig.qrCodeUrl + "?t=" + Date.now());
+  });
   socket.on('splash_role', (role) => {
     isMaster = (role === "master");
     // A screen caught mid-catch-up must not set the pace for the others.
@@ -750,39 +778,24 @@ const setupSocketEvents = () => {
     console.warn('Socket disconnected:', reason);
     flashNotification(PikaraokeConfig.translations.socketConnectionLost, "is-danger", { dedupeKey: "connection-lost" });
   });
+  // Pause, play and skip act at once: a fade made the pause lag a second behind the
+  // button while play was instant, and stalled entirely in a window left unfocused.
   socket.on('pause', () => {
     const video = getVideoPlayer();
-    const currVolume = video.volume;
-    if (!video.paused) {
-      $(video).animate({ volume: 0 }, 1000, () => {
-        video.pause();
-        video.volume = currVolume;
-      });
-    }
+    $(video).stop(true);
+    if (!video.paused) video.pause();
   });
   socket.on('play', () => {
     const video = getVideoPlayer();
-    const currVolume = video.volume;
-    if (video.paused) {
-      video.play();
-      video.volume = 0;
-      $(video).animate({ volume: currVolume }, 1000);
-    }
+    $(video).stop(true);
+    if (video.paused) video.play().catch(() => {});
   });
   socket.on('skip', (reason) => {
     const video = getVideoPlayer();
     $("#now-playing").fadeOut();
-    const currVolume = video.volume;
-    if (isMediaPlaying(video)) {
-      $(video).animate({ volume: 0 }, 1000, () => {
-        video.pause();
-        video.volume = currVolume;
-        hideVideo();
-      });
-    } else {
-      video.pause();
-      hideVideo();
-    }
+    $(video).stop(true);
+    video.pause();
+    hideVideo();
   });
   socket.on('volume', (val) => {
     const video = getVideoPlayer();
@@ -839,7 +852,7 @@ const setupSocketEvents = () => {
     if (!layer) return;
     const el = document.createElement("div");
     el.className = "party-floating-reaction";
-    const leftPct = 10 + Math.random() * 80;
+    const leftPct = 8 + Math.random() * 62;
     const driftPx = Math.round((Math.random() - 0.5) * 90);
     el.style.left = `${leftPct}%`;
     el.style.setProperty("--drift", `${driftPx}px`);
@@ -851,6 +864,19 @@ const setupSocketEvents = () => {
     senderSpan.textContent = data.sender || "";
     el.appendChild(emojiSpan);
     if (data.sender) el.appendChild(senderSpan);
+    if (data.label) {
+      const labelSpan = document.createElement("span");
+      labelSpan.className = `reaction-label is-${data.group || "neutral"}`;
+      labelSpan.textContent = data.label;
+      el.appendChild(labelSpan);
+    }
+    const audience = reactionAudience(data.target);
+    if (audience) {
+      const audienceSpan = document.createElement("span");
+      audienceSpan.className = "reaction-audience";
+      audienceSpan.textContent = audience;
+      el.appendChild(audienceSpan);
+    }
     layer.appendChild(el);
     setTimeout(() => el.remove(), 4400);
   });
@@ -952,7 +978,10 @@ const setupSocketEvents = () => {
     [...scCards.keys()].forEach((id) => { if (id !== "server-mic" && !ids.has(id)) scRemove(id); });
   }
 
-  socket.on("scoring_singers", (list) => scUpdate(Array.isArray(list) ? list : []));
+  socket.on("scoring_singers", (list) => {
+    liveSingers = Array.isArray(list) ? list : [];
+    scUpdate(liveSingers);
+  });
 
   // A phone whose mic went quiet sends no more frames, so no new list arrives.
   setInterval(() => {
