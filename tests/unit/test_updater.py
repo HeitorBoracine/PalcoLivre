@@ -1,6 +1,8 @@
 """The self-updater: version comparison, safe unzip, and a backed-up install."""
 
+import subprocess
 import zipfile
+from unittest.mock import patch
 from pathlib import Path
 
 import pytest
@@ -63,3 +65,18 @@ def test_install_files_backs_up_and_protects_songs(tmp_path: Path):
     assert (root / "musicas" / "song.mp4").read_text() == "keep"
     backup = root / ".update_backup" / updater.__version__ / "pikaraoke" / "a.py"
     assert backup.read_text() == "old"
+
+
+def test_dependencies_are_installed_without_reinstalling_the_running_project(tmp_path):
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "x"\nversion = "1"\ndependencies = ["Flask>=3", "psutil>=7"]\n'
+    )
+    done = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+    with patch.object(updater, "_find_uv", return_value="uv"), patch.object(
+        updater.subprocess, "run", return_value=done
+    ) as run:
+        updater._install_dependencies(tmp_path)
+
+    cmd = run.call_args.args[0]
+    assert cmd[-2:] == ["Flask>=3", "psutil>=7"]
+    assert "-e" not in cmd

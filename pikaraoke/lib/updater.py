@@ -342,13 +342,32 @@ def _find_uv() -> str | None:
     return None
 
 
+def _dependency_specs(root: Path) -> list[str] | None:
+    """The project's own dependencies, without the project; None when this Python cannot read them."""
+    try:
+        import tomllib
+    except ImportError:  # Python 3.10
+        return None
+    with open(root / "pyproject.toml", "rb") as f:
+        return tomllib.load(f)["project"]["dependencies"]
+
+
 def _install_dependencies(root: Path) -> None:
+    """Install what the release needs, leaving the project's own entry point alone.
+
+    Reinstalling the editable project would replace Scripts/pikaraoke.exe, which
+    Windows refuses to do while the app is running from it; the files are already
+    in place, so only the third-party packages need installing.
+    """
     uv = _find_uv()
-    cmd = (
-        [uv, "pip", "install", "--python", sys.executable, "-e", str(root)]
-        if uv
-        else [sys.executable, "-m", "pip", "install", "-e", str(root)]
-    )
+    specs = _dependency_specs(root)
+    installer = [uv, "pip", "install", "--python", sys.executable] if uv else [
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+    ]
+    cmd = installer + (specs if specs is not None else ["-e", str(root)])
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=900, cwd=root)
     if result.returncode != 0:
         tail = (result.stderr or result.stdout or "").strip().splitlines()[-3:]
