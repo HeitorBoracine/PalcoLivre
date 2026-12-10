@@ -189,6 +189,15 @@
       this._wakeLock = null;
       this._boundVisibility = null;
       this._lastEmitTs = 0;
+      this.stats = {
+        frames: 0, lastFrameAt: 0, maxRms: 0, node: "-", error: "",
+        emitted: 0, skippedNoSocket: 0, pitched: 0, startedAt: 0, firstFrameAt: 0, lastPayload: null,
+      };
+      this._rawAnalyser = null;
+      this._silenceTimer = null;
+      this._silentSeconds = 0;
+      this.silent = false;
+      this.onSilentChange = null;
       this._rmsSamples = null;
       this.noiseGate = loadNoiseGate();
     }
@@ -302,7 +311,11 @@
 
     _processSamples(float32Samples) {
       if (!this.active || !this._ctx) return;
+      this.stats.frames++;
+      this.stats.lastFrameAt = performance.now();
+      if (!this.stats.firstFrameAt) this.stats.firstFrameAt = this.stats.lastFrameAt;
       const res = detectYin(float32Samples, this._ctx.sampleRate, 0.65);
+      if (res.rms > this.stats.maxRms) this.stats.maxRms = res.rms;
       if (this._rmsSamples) this._rmsSamples.push(res.rms);
       // Below this device's calibrated noise level: report silence instead of a pitch.
       if (this.noiseGate && res.rms < this.noiseGate) {
@@ -318,8 +331,13 @@
         singer_name: singerName(),
         singer_id: singerId(),
       };
+      this.stats.lastPayload = payload;
+      if (payload.pitch_hz > 0) this.stats.pitched++;
       if (this.socket && this.socket.connected) {
         this.socket.emit("mic_pitch_frame", payload);
+        this.stats.emitted++;
+      } else {
+        this.stats.skippedNoSocket++;
       }
       if (typeof this.onFrame === "function") {
         this.onFrame(payload);
@@ -350,12 +368,19 @@
         await this._ctx.resume().catch(() => {});
       }
       this._ctx.onstatechange = () => {
+        if (window.PalcoMicDiag) window.PalcoMicDiag.log("audio", "AudioContext -> " + (this._ctx && this._ctx.state));
         if (this.active && this._ctx && this._ctx.state === "suspended") {
           this._ctx.resume().catch(() => {});
         }
       };
 
       const source = this._ctx.createMediaStreamSource(this._stream);
+
+      // Tap straight off the stream (before filters and worklet) to tell "the phone delivers
+      // digital silence" apart from "our processing lost the signal".
+      this._rawAnalyser = this._ctx.createAnalyser();
+      this._rawAnalyser.fftSize = 2048;
+      source.connect(this._rawAnalyser);
 
       // 200-3500 Hz bandpass filter for vocal pitch analysis
       const hp = this._ctx.createBiquadFilter();
@@ -375,7 +400,9 @@
       hp.connect(lp);
 
       this.active = true;
+      this.stats.startedAt = performance.now();
       this._startBackgroundKeepAlive();
+      this._watchForDigitalSilence();
       this._syncGlobalIndicator();
 
       if (this._ctx.audioWorklet && typeof AudioWorkletNode === "function") {
@@ -419,8 +446,35 @@
       return true;
     }
 
+    /**
+     * Flags a phone that delivers exact zeros (typically audio routed to a paired Bluetooth
+     * device, e.g. Windows "Link to phone"), so the singer is told instead of left guessing.
+     */
+    _watchForDigitalSilence() {
+      this._silentSeconds = 0;
+      this._silenceTimer = setInterval(() => {
+        const an = this._rawAnalyser;
+        if (!this.active || !an) return;
+        const buf = new Float32Array(an.fftSize);
+        an.getFloatTimeDomainData(buf);
+        const exactZero = buf.every((v) => v === 0);
+        this._silentSeconds = exactZero ? this._silentSeconds + 1 : 0;
+        const silent = this._silentSeconds >= 5;
+        if (silent !== this.silent) {
+          this.silent = silent;
+          if (typeof this.onSilentChange === "function") this.onSilentChange(silent);
+        }
+      }, 1000);
+    }
+
     stop() {
       this.active = false;
+      if (this._silenceTimer) {
+        clearInterval(this._silenceTimer);
+        this._silenceTimer = null;
+      }
+      this._rawAnalyser = null;
+      this.silent = false;
       this._stopBackgroundKeepAlive();
       if (this._captureNode) {
         try {

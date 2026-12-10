@@ -1104,6 +1104,38 @@ msgstr "Pausando"
 msgid "Autoplay"
 msgstr "Reprodução automática"
 
+#: pikaraoke/templates/queue.html
+msgid "YouTube suggestions"
+msgstr "Sugestões do YouTube"
+
+#: pikaraoke/templates/queue.html
+msgid "Suggestions"
+msgstr "Sugestões"
+
+#: pikaraoke/templates/queue.html
+msgid "Auto-play"
+msgstr "Autoplay"
+
+#: pikaraoke/templates/queue.html
+msgid "About these options"
+msgstr "Sobre estas opções"
+
+#: pikaraoke/templates/queue.html
+msgid "plays the next song in the queue by itself."
+msgstr "toca a próxima música da fila sozinha."
+
+#: pikaraoke/templates/queue.html
+msgid "keeps one video recommended by YouTube at the end of the queue. Remove it to get the next one."
+msgstr "mantém um vídeo recomendado pelo YouTube no fim da fila. Remova-o para receber o próximo."
+
+#: pikaraoke/templates/queue.html
+msgid "YouTube suggestion"
+msgstr "Sugestão do YouTube"
+
+#: pikaraoke/templates/queue.html
+msgid "Suggestion"
+msgstr "Sugestão"
+
 #: pikaraoke/templates/queue.html:620
 msgid ""
 "Add <input id=\"randomNumberInput\" class=\"input mx-2 p-2\" pattern=\"\\d*\" maxlength=\"2\" value=\"3\" min=\"1\" "

@@ -30,6 +30,8 @@ def change_preferences(form):
     success, message = k.preferences.set(preference, val)
     if success:
         broadcast_event("preferences_update", {"key": preference, "value": val})
+        if preference == "youtube_suggestions":
+            k.suggestions.on_preference_changed()
         if preference in _SCORE_PHRASE_KEYS:
             broadcast_event("score_phrases_update", _get_active_score_phrases(k))
     return jsonify([success, message])

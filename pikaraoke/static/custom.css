@@ -890,3 +890,9 @@ td {
 .is-hidden {
   display: none !important;
 }
+
+/* The base button is content-box here, so a full-width button with padding overflows its
+   column on a phone. Scoped to the microphone diagnostics panel. */
+.mic-diag .button {
+  box-sizing: border-box;
+}

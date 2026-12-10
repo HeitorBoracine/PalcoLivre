@@ -14,6 +14,7 @@ import pytest
 from flask import Flask
 from flask_socketio import SocketIO
 
+from pikaraoke.lib import mic_diagnostics
 from pikaraoke.routes import socket_events
 from pikaraoke.routes.socket_events import setup_socket_events
 from tests.conftest import StubAdminAuth
@@ -39,7 +40,15 @@ PUBLIC_EVENTS = [
     ("party_comment", ({"text": "Mandou bem!", "sender": "Heitor"},)),
     ("party_vote", ({"stars": 5, "sender": "Heitor"},)),
     ("mic_pitch_frame", ({"pitch_hz": 440.0, "confidence": 0.9, "rms": 0.1},)),
+    ("mic_diag_ping", (1234.0,)),
+    ("mic_diag_report", ("relatorio do celular",)),
 ]
+
+
+@pytest.fixture(autouse=True)
+def no_report_files(monkeypatch):
+    """The diagnostic report is written to the user's data folder; tests must not."""
+    monkeypatch.setattr(mic_diagnostics, "save_report", lambda text: "relatorio.txt")
 
 
 @pytest.fixture(autouse=True)

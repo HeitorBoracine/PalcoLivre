@@ -278,6 +278,7 @@ def test_preference_manager_defaults_exist():
         "disable_bg_video",
         "disable_score",
         "autoplay",
+        "youtube_suggestions",
         "limit_user_songs_by",
         "enable_fair_queue",
         "cdg_pixel_scaling",

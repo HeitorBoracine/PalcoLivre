@@ -20,7 +20,10 @@ from pikaraoke.lib.preference_manager import PreferenceManager
 # Names the system queues under when no singer asked for the song, so they are
 # exempt from per-singer limits and hold no turn in the fair queue. Public
 # because a singer rename refuses either name (Karaoke.rename_singer reads it).
-PLACEHOLDER_SINGERS = frozenset({"pikaraoke", "randomizer"})
+PLACEHOLDER_SINGERS = frozenset({"pikaraoke", "randomizer", "youtube"})
+
+# Name a YouTube recommendation is queued under (see youtube_suggestions.py).
+SUGGESTION_SINGER = "YouTube"
 
 
 class QueueManager:
@@ -166,8 +169,13 @@ class QueueManager:
         semitones: int = 0,
         add_to_front: bool = False,
         log_action: bool = True,
+        suggested: bool = False,
     ) -> list[bool | str]:
-        """Add a song to the queue. Returns [success, message]."""
+        """Add a song to the queue. Returns [success, message].
+
+        A suggested song is a filler picked by the system and always waits at the very
+        end: a song a singer queues goes in front of it, never behind.
+        """
         title = self._resolve_title(song_path)
 
         if self.is_song_in_queue(song_path):
@@ -191,6 +199,8 @@ class QueueManager:
             "title": title,
             "semitones": semitones,
         }
+        if suggested:
+            queue_item["suggested"] = True
         if add_to_front:
             # MSG: Message shown after the song is added to the top of the queue
             self._events.emit(
@@ -207,11 +217,19 @@ class QueueManager:
                     _("%s added to the queue: %s") % (user, queue_item["title"]),
                     "info",
                 )
-            if self._preferences.get_or_default("enable_fair_queue"):
-                insert_pos = self._calculate_fair_queue_position(user)
-                self.queue.insert(insert_pos, queue_item)
-            else:
+            if suggested:
                 self.queue.append(queue_item)
+            else:
+                # In front of any suggestion waiting at the end.
+                limit = next(
+                    (i for i, item in enumerate(self.queue) if item.get("suggested")),
+                    len(self.queue),
+                )
+                if self._preferences.get_or_default("enable_fair_queue"):
+                    insert_pos = min(self._calculate_fair_queue_position(user), limit)
+                else:
+                    insert_pos = limit
+                self.queue.insert(insert_pos, queue_item)
         self._events.emit("queue_update")
         self._events.emit("now_playing_update")
         # Last, so the duration probe a subscriber runs does not sit in front of
@@ -293,6 +311,16 @@ class QueueManager:
             logging.warning("Ran out of songs! Only added %d" % sample_size)
             return False
 
+        return True
+
+    def remove_suggested(self) -> bool:
+        """Drop every system-suggested song. Returns False when there was none."""
+        kept = [item for item in self.queue if not item.get("suggested")]
+        if len(kept) == len(self.queue):
+            return False
+        self.queue = kept
+        self._events.emit("queue_update")
+        self._events.emit("now_playing_update")
         return True
 
     def queue_clear(self) -> None:

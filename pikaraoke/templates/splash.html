@@ -91,7 +91,7 @@
 </div>
 
 <div id="bottom-container" class="overlay">
-  <div id="qr-code">
+  <div id="qr-code" class="splash-idle">
     <img
       class="splash-qr-image guest-qr"
       src="{{ url_for('images.qrcode') }}"
@@ -281,6 +281,17 @@
   }
   #qr-code {
     max-width: 25%;
+    /* Grows from the bottom-left corner, where it sits, so nothing leaves the screen. */
+    transform-origin: bottom left;
+  }
+  /* Added after the first update, so the screen opens already in its right size. */
+  #qr-code.splash-animated {
+    transition: scale 1s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Nothing playing or waiting: the code is what guests need, so it is shown at 3x.
+     `scale` composes with the Overlay-size preference, which sets `transform`. */
+  #qr-code.splash-idle {
+    scale: 3;
   }
   #up-next {
     max-width: 75%;

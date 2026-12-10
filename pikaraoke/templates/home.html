@@ -346,7 +346,7 @@
 			debounce(function (event) {
 				const value = this.value;
 				$.post(window.pikaraokeConfig.basePath + "/api/volume/" + value);
-			}, 500)
+			}, 60)
 		);
 
 		function notifyKeyChanged(value) {

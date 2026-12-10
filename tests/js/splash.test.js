@@ -392,6 +392,25 @@ describe("handleNowPlayingUpdate", () => {
     }
   });
 
+  it("enlarges the join code only while nothing is playing, loading or waiting", () => {
+    const qr = document.getElementById("qr-code");
+
+    splash.handleNowPlayingUpdate({ ...base });
+    expect(qr.classList.contains("splash-idle")).toBe(true);
+
+    splash.handleNowPlayingUpdate({ ...base, now_playing: "Song One" });
+    expect(qr.classList.contains("splash-idle")).toBe(false);
+
+    splash.handleNowPlayingUpdate({ ...base, loading_song: { title: "Song Two" } });
+    expect(qr.classList.contains("splash-idle")).toBe(false);
+
+    splash.handleNowPlayingUpdate({ ...base, up_next: "Song Three", next_user: "Ana" });
+    expect(qr.classList.contains("splash-idle")).toBe(false);
+
+    splash.handleNowPlayingUpdate({ ...base });
+    expect(qr.classList.contains("splash-idle")).toBe(true);
+  });
+
   it("hides the now-playing block when nothing is playing", () => {
     splash.handleNowPlayingUpdate({ ...base, now_playing: "Song One" });
     splash.handleNowPlayingUpdate({ ...base });

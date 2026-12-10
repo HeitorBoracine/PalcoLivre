@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/mic-diagnostics.js') }}"></script>
 <script src="{{ url_for('static', filename='js/browser-mic.js') }}"></script>
 <script>
   var palcoHttpsPort = {{ https_port | tojson }};
@@ -36,6 +37,9 @@
       $("#mic-tuner-ring").toggleClass("is-live", frame.rms > 0.015);
       $("#pocket-lock-note").text(frame.note_name || "--");
     };
+    micInstance.onSilentChange = function (silent) {
+      $("#mic-silent-warning").toggle(silent);
+    };
   }
 
   function setMicActiveButton(isActive) {
@@ -56,6 +60,7 @@
       $("#mic-tuner-ring").removeClass("is-live");
       $("#mic-level-fill").css("width", "0%");
       $("#mic-pocket-lock-btn").hide();
+      $("#mic-silent-warning").hide();
       closePocketLock();
     }
     if (typeof window.syncTopbarMicIndicator === "function") {
@@ -91,6 +96,11 @@
   $(function () {
     checkSecureMicContext();
 
+    // The diagnostics panel stays out of sight; open /mic?diag=1 to bring it back.
+    if (new URLSearchParams(window.location.search).has("diag")) {
+      $("#mic-diag-panel").prop("hidden", false);
+    }
+
     if (window.__palcoBrowserMic && window.__palcoBrowserMic.active) {
       bindMicUiCallback(window.__palcoBrowserMic);
       setMicActiveButton(true);
@@ -115,9 +125,11 @@
         setMicActiveButton(true);
         showNotification("Microfone ativado! Continua pontuando mesmo mudando de aba.", "is-success");
       } catch (err) {
+        window.__palcoMicLastError = (err && err.name ? err.name + ": " : "") + (err && err.message ? err.message : String(err));
+        try { mic.stop(); } catch (_e) {}
         window.__palcoBrowserMic = null;
         setMicActiveButton(false);
-        showNotification(err.message || "Não foi possível ativar o microfone.", "is-danger", 8000);
+        showNotification(window.__palcoMicLastError || "Não foi possível ativar o microfone.", "is-danger", 8000);
       }
     });
 
@@ -170,6 +182,81 @@
     $("#mic-pocket-unlock-btn")
       .on("mousedown touchstart", startUnlockHold)
       .on("mouseup mouseleave touchend touchcancel", cancelUnlockHold);
+
+    // Diagnostics: live summary plus a full report (phone + server) to copy or download
+    clearInterval(window.__palcoMicDbgTimer);
+    window.__palcoMicDbgTimer = setInterval(function () {
+      var el = document.getElementById("mic-debug");
+      if (el && window.PalcoMicDiag) el.textContent = window.PalcoMicDiag.liveSummary();
+    }, 1000);
+
+    var lastReportText = "";
+
+    function setDiagStatus(text, savedPath) {
+      var $status = $("#mic-diag-status").empty().toggle(!!text);
+      if (!text) return;
+      $status.append($("<p>").addClass("has-text-weight-semibold").text(text));
+      if (savedPath) {
+        $status.append($("<p>").addClass("has-text-grey-light mt-2 mb-1").text("Salvo também no computador:"));
+        $status.append($("<code>").addClass("is-size-7").css({ "overflow-wrap": "anywhere", "white-space": "normal", "display": "block" }).text(savedPath));
+      }
+    }
+
+    function showReport(result) {
+      lastReportText = result.text;
+      $("#mic-diag-report").val(result.text).show();
+      $("#mic-diag-actions").show();
+      $("#mic-diag-clear").css("display", "flex");
+      if (result.path) {
+        setDiagStatus("Relatório pronto.", result.path);
+      } else {
+        setDiagStatus("Relatório pronto, mas o servidor não respondeu: só a parte do celular foi incluída.");
+      }
+    }
+
+    $("#mic-diag-generate").on("click", async function () {
+      setDiagStatus("Gerando relatorio...");
+      showReport(await window.PalcoMicDiag.buildFullReport());
+    });
+
+    $("#mic-diag-test").on("click", async function () {
+      var $btn = $(this).prop("disabled", true);
+      await window.PalcoMicDiag.runFullTest(setDiagStatus);
+      $btn.prop("disabled", false);
+      setDiagStatus("Teste concluido. Gerando relatorio...");
+      showReport(await window.PalcoMicDiag.buildFullReport());
+    });
+
+    $("#mic-diag-clear").on("click", function () {
+      if (window.PalcoMicDiag.isTesting()) return;
+      window.PalcoMicDiag.reset();
+      lastReportText = "";
+      $("#mic-diag-report").val("").hide();
+      $("#mic-diag-actions").hide();
+      $("#mic-diag-clear").hide();
+      setDiagStatus("");
+    });
+
+    $("#mic-diag-copy").on("click", async function () {
+      try {
+        await navigator.clipboard.writeText(lastReportText);
+        setDiagStatus("Relatorio copiado.");
+      } catch (_e) {
+        $("#mic-diag-report")[0].select();
+        document.execCommand("copy");
+        setDiagStatus("Relatorio copiado (modo alternativo).");
+      }
+    });
+
+    $("#mic-diag-download").on("click", function () {
+      var blob = new Blob([lastReportText], { type: "text/plain;charset=utf-8" });
+      var link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "diagnostico_microfone_" + new Date().toISOString().replace(/[:.]/g, "-") + ".txt";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    });
 
     window.onPageSocket("scoring_telemetry", function (t) {
       $("#mic-live-score").text(t.live_score || 0);
@@ -244,9 +331,64 @@
   </div>
   <p class="is-size-7 has-text-grey-light mb-3">🔥 Combo atual: <strong id="mic-streak">0</strong>x</p>
 
+  <div id="mic-silent-warning" class="notification is-warning is-light is-size-7 py-2 px-3 mb-3" style="display: none; text-align: left;">
+    <strong>O celular está enviando silêncio absoluto.</strong> Desligue o Bluetooth do celular (ou desvincule do computador) e confira se outro app não está usando o microfone.
+  </div>
+
   <div style="background: rgba(255,255,255,0.1); height: 10px; border-radius: 99px; overflow: hidden;">
     <div id="mic-level-fill" style="height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #ffd166, #f43f5e); transition: width 0.08s linear;"></div>
   </div>
+
+  <details id="mic-diag-panel" class="mic-diag mt-5 pt-4" hidden style="text-align: left; border-top: 1px solid rgba(255, 255, 255, 0.12);">
+    <summary class="is-flex is-align-items-center has-text-grey-light" style="cursor: pointer; list-style: none;">
+      <span class="icon mr-2"><i class="ph ph-stethoscope"></i></span>
+      <span class="has-text-weight-semibold is-size-6">Diagnóstico do microfone</span>
+    </summary>
+
+    <div class="mt-4 px-1">
+      <p class="is-size-7 has-text-grey-light mb-4" style="line-height: 1.6;">
+        Ative o microfone, cante um pouco e gere o relatório. O teste completo desliga o microfone do app e mede cada configuração: fale alto durante ele.
+      </p>
+
+      <p class="is-size-7 has-text-grey mb-2" style="letter-spacing: 0.06em; text-transform: uppercase;">Agora</p>
+      <pre id="mic-debug" class="is-size-7 mb-5 px-3 py-3" style="white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(0, 0, 0, 0.35); color: #cbd5e1; border-radius: 12px; line-height: 1.6;">aguardando...</pre>
+
+      <p class="is-size-7 has-text-grey mb-2" style="letter-spacing: 0.06em; text-transform: uppercase;">Ações</p>
+      <div class="mb-4">
+        <button id="mic-diag-generate" type="button" class="button is-info is-fullwidth mb-3" style="border-radius: 12px;">
+          <span class="icon"><i class="ph ph-clipboard-text"></i></span>
+          <span>Gerar relatório</span>
+        </button>
+        <button id="mic-diag-test" type="button" class="button is-warning is-fullwidth mb-3" style="border-radius: 12px;">
+          <span class="icon"><i class="ph ph-test-tube"></i></span>
+          <span>Rodar teste completo (~25 s)</span>
+        </button>
+        <button id="mic-diag-clear" type="button" class="button is-danger is-fullwidth" style="display: none; border-radius: 12px;">
+          <span class="icon"><i class="ph ph-eraser"></i></span>
+          <span>Limpar</span>
+        </button>
+      </div>
+
+      <div id="mic-diag-status" class="is-size-7 has-text-warning mb-4 px-3 py-3" style="display: none; overflow-wrap: anywhere; line-height: 1.6; background: rgba(255, 209, 102, 0.08); border: 1px solid rgba(255, 209, 102, 0.25); border-radius: 12px;"></div>
+
+      <div id="mic-diag-actions" class="columns is-mobile is-variable is-2 mb-3" style="display: none;">
+        <div class="column">
+          <button id="mic-diag-copy" type="button" class="button is-success is-fullwidth" style="border-radius: 12px;">
+            <span class="icon"><i class="ph ph-copy"></i></span>
+            <span>Copiar</span>
+          </button>
+        </div>
+        <div class="column">
+          <button id="mic-diag-download" type="button" class="button is-dark is-fullwidth" style="border-radius: 12px;">
+            <span class="icon"><i class="ph ph-download-simple"></i></span>
+            <span>Baixar .txt</span>
+          </button>
+        </div>
+      </div>
+
+      <textarea id="mic-diag-report" class="textarea px-3 py-3" rows="12" readonly wrap="soft" style="display: none; width: 100%; box-sizing: border-box; background: rgba(0, 0, 0, 0.35); color: #cbd5e1; border: 0; border-radius: 12px; font-family: monospace; font-size: 0.65rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; resize: none;"></textarea>
+    </div>
+  </details>
 </div>
 
 <!-- Touch-Lock / Pocket Mode overlay (ultra-dim OLED black, blocks accidental touches while singing) -->

@@ -477,6 +477,12 @@ const handleNowPlayingUpdate = (np) => {
     $("#up-next").fadeOut();
   }
 
+  // The join code is shown large while the screen has nothing to play or wait for.
+  const $qr = $("#qr-code");
+  $qr.toggleClass("splash-idle", !np.now_playing && !np.loading_song && !np.up_next);
+  // The first update only settles the size; later ones animate it.
+  if (!$qr.hasClass("splash-animated")) setTimeout(() => $qr.addClass("splash-animated"), 100);
+
   // Update bg music and video state
   if (np.now_playing || np.up_next) {
     idleTime = 0;
@@ -799,13 +805,11 @@ const setupSocketEvents = () => {
   });
   socket.on('volume', (val) => {
     const video = getVideoPlayer();
-    if (val === "up") {
-      video.volume = Math.min(1, video.volume + 0.1);
-    } else if (val === "down") {
-      video.volume = Math.max(0, video.volume - 0.1);
-    } else {
-      video.volume = val;
-    }
+    // A short ramp instead of a jump, so a change is quick but never clicks.
+    let target = Number(val);
+    if (val === "up") target = Math.min(1, video.volume + 0.1);
+    else if (val === "down") target = Math.max(0, video.volume - 0.1);
+    fadeVolume(video, target, 120);
   });
   socket.on('restart', () => {
     const video = getVideoPlayer();

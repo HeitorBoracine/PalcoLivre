@@ -45,6 +45,7 @@ from pikaraoke.lib.title_formatter import standardize_file_stem
 from pikaraoke.lib.url_prefix import append_base_path_to_url
 from pikaraoke.lib.youtube_dl import get_youtubedl_version, upgrade_youtubedl
 from pikaraoke.lib.youtube_stream import is_yt_stream_uri, parse_yt_stream_uri
+from pikaraoke.lib.youtube_suggestions import SuggestionManager
 from pikaraoke.version import __version__ as VERSION
 
 
@@ -323,6 +324,14 @@ class Karaoke:
             # Bound late: play history is built below.
             get_turns_taken=lambda: self.play_history.get_turns_taken(),
             persist_path=os.path.join(get_data_directory(), "queue.json"),
+        )
+
+        # Queues YouTube's next recommendation when the last song starts (opt-in preference)
+        self.suggestions = SuggestionManager(
+            queue_manager=self.queue_manager,
+            preferences=self.preferences,
+            events=self.events,
+            get_proxy=lambda: self.youtubedl_proxy,
         )
 
         # Singers own the one row per performer that plays and favourites hang
@@ -1116,6 +1125,7 @@ class Karaoke:
                     # play_file() blocks only until the client connects, so this
                     # always lands before the song_ended that completes it.
                     if result.success:
+                        self.suggestions.on_song_started(song["file"])
                         song_id, youtube_id = self.db.get_song_identity(song["file"])
                         if youtube_id is None and is_yt_stream_uri(song["file"]):
                             youtube_id, _ = parse_yt_stream_uri(song["file"])

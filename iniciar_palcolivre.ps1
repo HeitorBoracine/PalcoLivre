@@ -7,6 +7,25 @@ $SongsDir = Join-Path $ProjectDir "musicas"
 # Recarrega o PATH do sistema: programas instalados depois que o terminal abriu (ex.: FFmpeg) ficam visiveis
 $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
 
+# FFmpeg/Deno/uv: usa os da pasta do projeto ou os da versao instalada do Palco Livre, se existirem
+foreach ($base in @((Join-Path $ProjectDir "tools"), (Join-Path $env:LOCALAPPDATA "Programs\PalcoLivre\tools"))) {
+    foreach ($sub in @("ffmpeg", "deno", "uv")) {
+        $dir = Join-Path $base $sub
+        if (Test-Path $dir) { $env:Path = "$dir;$env:Path" }
+    }
+}
+
+# Sem FFmpeg em lugar nenhum (computador novo): instala pelo winget e recarrega o PATH
+if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+    Write-Host "FFmpeg nao encontrado. Instalando pelo winget (so na primeira vez)..." -ForegroundColor Yellow
+    winget install --id Gyan.FFmpeg -e --silent --accept-package-agreements --accept-source-agreements
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User") + ";" + $env:Path
+    if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+        Write-Host "Nao consegui instalar o FFmpeg. Instale manualmente (https://www.ffmpeg.org) e rode de novo." -ForegroundColor Red
+        exit 1
+    }
+}
+
 if (-not (Test-Path $SongsDir)) {
     New-Item -ItemType Directory -Path $SongsDir | Out-Null
 }
@@ -49,7 +68,23 @@ if ($existingConns) {
 
 $PikaraokeExe = Join-Path $ProjectDir ".venv\Scripts\pikaraoke.exe"
 if (Test-Path $PikaraokeExe) {
-    & $PikaraokeExe -d $SongsDir --preferred-language pt_BR @args
+    $exe = $PikaraokeExe
+    $exeArgs = @("-d", $SongsDir, "--preferred-language", "pt_BR", "--quit-on-window-close") + $args
 } else {
-    & $VenvPython -m pikaraoke.app -d $SongsDir --preferred-language pt_BR @args
+    $exe = $VenvPython
+    $exeArgs = @("-m", "pikaraoke.app", "-d", $SongsDir, "--preferred-language", "pt_BR", "--quit-on-window-close") + $args
 }
+
+# Roda o servidor como processo filho para poder encerrar ele INTEIRO (com o ffmpeg e os
+# processos dele) ao fechar, mesmo que o Ctrl+C nao consiga parar o servidor sozinho.
+$server = Start-Process -FilePath $exe -ArgumentList $exeArgs -NoNewWindow -PassThru
+try {
+    $server.WaitForExit()
+    $exitCode = $server.ExitCode
+} finally {
+    if (-not $server.HasExited) {
+        Write-Host "Encerrando o Palco Livre..." -ForegroundColor DarkYellow
+    }
+    & taskkill /PID $server.Id /T /F 2>$null | Out-Null
+}
+exit $exitCode

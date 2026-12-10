@@ -448,7 +448,7 @@
 
   // Generate queue row HTML
   function generateQueueRow(e, index) {
-    var html = '<tr data-index="' + index + '">';
+    var html = '<tr data-index="' + index + '"' + (e.suggested ? ' class="queue-suggested"' : '') + '>';
     html += '<td class="has-text-centered">' + (index + 1) + '</td>';
 
     if (isAdmin) {
@@ -462,7 +462,11 @@
     html += renderQueueThumb(e.youtube_id);
     html += '<div class="queue-song-info">';
     html += '<div class="queue-song-title">' + escapeHtml(e.title) + '</div>';
-    html += '<div class="queue-song-singer"><i class="ph ph-user"></i> ' + escapeHtml(e.user) + '</div>';
+    if (e.suggested) {
+      html += '<div class="queue-song-singer"><span class="tag is-info is-light is-rounded" title="{{ _("YouTube suggestion") | forceescape }}"><i class="ph ph-youtube-logo mr-1"></i>{{ _("Suggestion") | forceescape }}</span></div>';
+    } else {
+      html += '<div class="queue-song-singer"><i class="ph ph-user"></i> ' + escapeHtml(e.user) + '</div>';
+    }
     html += '</div></div></td>';
 
     if (isAdmin) {
@@ -709,6 +713,18 @@
           openNowPlayingOptions(this);
       });
 
+      // YouTube suggestions toggle
+      $(document).off('change.queuesuggestions').on('change.queuesuggestions', '#queue-suggestions', function() {
+          $.post("{{ url_for('preferences.change_preferences') }}",
+              { pref: "youtube_suggestions", val: this.checked ? "True" : "False" });
+      });
+
+      $(document).off('click.queueinfo').on('click.queueinfo', '#queue-options-info', function() {
+          var open = $('#queue-options-help').hasClass('is-hidden');
+          $('#queue-options-help').toggleClass('is-hidden', !open);
+          $(this).attr('aria-expanded', open ? 'true' : 'false').toggleClass('is-link', open).toggleClass('is-dark', !open);
+      });
+
       // Autoplay toggle and manual start
       $(document).off('change.queueautoplay').on('change.queueautoplay', '#queue-autoplay', function() {
           $.post("{{ url_for('preferences.change_preferences') }}",
@@ -718,6 +734,9 @@
 
   // Keep the toggle in step when autoplay is changed from another page.
   window.onPageSocket("preferences_update", function(data) {
+      if (data && data.key === "youtube_suggestions") {
+          $('#queue-suggestions').prop('checked', data.value === "True" || data.value === true);
+      }
       if (data && data.key === "autoplay") {
           window.queuePageState.previousNowPlaying = null;
           window.queuePage_getQueue();
@@ -780,6 +799,40 @@
 		color: #f1f5f9;
 		overflow-wrap: anywhere;
 	}
+	/* A song the system picked from YouTube's recommendations, not one a singer asked for:
+	   a dashed accent on the left edge, plus the "YouTube suggestion" tag in the singer line. */
+	#auto-refresh tr.queue-suggested > td:first-child {
+		border-left: 3px dashed var(--bulma-info);
+	}
+	#auto-refresh tr.queue-suggested {
+		background: color-mix(in srgb, var(--bulma-info) 7%, transparent);
+	}
+
+	/* On a phone the number, handle and options columns left the title a sliver:
+	   tighter cells and a smaller thumbnail give the song its width back. */
+	@media (max-width: 480px) {
+		#auto-refresh td {
+			padding-left: 0.3em;
+			padding-right: 0.3em;
+		}
+		#auto-refresh .col-number {
+			width: 2em;
+		}
+		#auto-refresh .col-drag,
+		#auto-refresh .col-options {
+			width: 1.8em;
+		}
+		.queue-song-cell {
+			gap: 8px;
+		}
+		.queue-thumb,
+		.queue-thumb-placeholder {
+			width: 48px;
+			height: 28px;
+			min-width: 48px;
+		}
+	}
+
 	.queue-song-singer {
 		font-size: 0.76rem;
 		color: #94a3b8;
@@ -796,9 +849,25 @@
 
 {% endblock %}
 
-{% block heading_action %}
+{% block header %}
 {% if admin %}
-<label class="checkbox heading-action"><input type="checkbox" class="switch" id="queue-autoplay" {% if autoplay %}checked{% endif %}> {% trans %}Autoplay{% endtrans %}</label>
+<div class="is-flex is-align-items-center is-justify-content-space-between is-gap-1 mt-4">
+	<label class="checkbox is-flex is-align-items-center is-gap-1" for="queue-autoplay">
+		<input type="checkbox" class="switch m-0" id="queue-autoplay" {% if autoplay %}checked{% endif %}>
+		<span>{% trans %}Auto-play{% endtrans %}</span>
+	</label>
+	<label class="checkbox is-flex is-align-items-center is-gap-1" for="queue-suggestions">
+		<input type="checkbox" class="switch m-0" id="queue-suggestions" {% if youtube_suggestions %}checked{% endif %}>
+		<span>{% trans %}Suggestions{% endtrans %}</span>
+	</label>
+	<button type="button" id="queue-options-info" class="button is-rounded is-dark p-0 is-flex-shrink-0" style="width: 2.25em; height: 2.25em;" aria-expanded="false" aria-controls="queue-options-help" title="{{ _('About these options') }}">
+		<span class="icon m-0"><i class="ph ph-info"></i></span>
+	</button>
+</div>
+<div id="queue-options-help" class="is-hidden mt-3 px-4 py-3 is-size-7 has-text-grey-light" style="border-radius: 14px; background: color-mix(in srgb, var(--bulma-white) 5%, transparent); line-height: 1.6;">
+	<p><strong class="has-text-white">{% trans %}Auto-play{% endtrans %}</strong> {% trans %}plays the next song in the queue by itself.{% endtrans %}</p>
+	<p class="mt-2"><strong class="has-text-white">{% trans %}Suggestions{% endtrans %}</strong> {% trans %}keeps one video recommended by YouTube at the end of the queue. Remove it to get the next one.{% endtrans %}</p>
+</div>
 {% endif %}
 {% endblock %}
 

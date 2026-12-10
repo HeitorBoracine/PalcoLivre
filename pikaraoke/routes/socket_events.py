@@ -7,6 +7,7 @@ from functools import wraps
 
 from flask import request
 
+from pikaraoke.lib import mic_diagnostics
 from pikaraoke.lib.current_app import get_karaoke_instance, is_admin
 
 # Track connected splash screen clients, the elected master, when each client
@@ -115,6 +116,7 @@ def setup_socket_events(socketio):
     # these is the one way to open an event by accident, and the tests fail on
     # a handler that appears in neither roster.
     open_to_room = socketio.on
+    mic_diagnostics.install_log_ring()
 
     def host_only(event: str) -> Callable:
         """Register a handler a guest's emit must not reach."""
@@ -242,6 +244,7 @@ def setup_socket_events(socketio):
         """Handle Socket.IO client disconnection and clear the client's liveness."""
         global master_splash_id
         sid = request.sid
+        mic_diagnostics.forget_sid(sid)
         if sid in splash_connections:
             splash_connections.remove(sid)
             splash_liveness.pop(sid, None)
@@ -369,6 +372,7 @@ def setup_socket_events(socketio):
         """Receive real-time pitch telemetry from a browser/smartphone microphone."""
         if not isinstance(data, dict):
             return
+        started = time.perf_counter()
         k = get_karaoke_instance()
         try:
             pitch_hz = float(data.get("pitch_hz", 0.0))
@@ -391,3 +395,17 @@ def setup_socket_events(socketio):
             confidence=confidence,
             rms=rms,
         )
+        mic_diagnostics.record_frame(request.sid, data, time.perf_counter() - started)
+
+    @open_to_room("mic_diag_ping")
+    def handle_mic_diag_ping(client_sent_ms: float | None = None) -> dict:
+        """Diagnostics probe: the ack is the round-trip and carries live server load."""
+        return mic_diagnostics.ping_reply(request.sid, client_sent_ms)
+
+    @open_to_room("mic_diag_report")
+    def handle_mic_diag_report(client_report: str = "") -> dict:
+        """Join the phone's report with the server's, save it and hand the text back."""
+        k = get_karaoke_instance()
+        server_part = mic_diagnostics.build_server_report(k, socketio.server)
+        full = str(client_report)[:400_000] + server_part
+        return {"text": full, "path": mic_diagnostics.save_report(full)}
