@@ -9,6 +9,7 @@ import time
 import webbrowser
 from typing import TYPE_CHECKING
 
+from pikaraoke.lib import window_state
 from pikaraoke.lib.get_platform import (
     get_data_directory,
     is_linux,
@@ -41,6 +42,7 @@ class Browser:
         self.quit_on_close = quit_on_close
         self.browser_process: subprocess.Popen | None = None
         self.browser_profile_dir = os.path.join(get_data_directory(), "browser_profile")
+        self.window_state_path = os.path.join(get_data_directory(), "window_state.json")
         # Loopback literal, not localhost (which can resolve to ::1, unserved by the
         # IPv4 bind), so the window survives an address change.
         self.splash_url = f"http://127.0.0.1:{self.karaoke.port}/splash"
@@ -114,10 +116,19 @@ class Browser:
             if not self.karaoke.is_raspberry_pi:
                 cmd.append(f"--user-data-dir={self.browser_profile_dir}")
 
+            placement = self._opening_placement() if self.window_size else None
             if self.window_size:
                 # Windowed mode: use --app for minimal UI, --new-window to ensure sizing works
                 cmd.append("--new-window")
-                cmd.append(f"--window-size={self.window_size}")
+                if placement is None:
+                    cmd.append(f"--window-size={self.window_size}")
+                else:
+                    cmd.append(f"--window-size={placement.width},{placement.height}")
+                    cmd.append(f"--window-position={placement.x},{placement.y}")
+                    if placement.mode == "maximized":
+                        cmd.append("--start-maximized")
+                    elif placement.mode == "fullscreen":
+                        cmd.append("--start-fullscreen")
                 cmd.append(f"--app={self.splash_url}")
             else:
                 cmd.append("--kiosk")
@@ -145,7 +156,9 @@ class Browser:
                 ]
             )
 
-            if self.external_monitor:
+            if placement is not None:
+                pass  # position already set from the remembered placement
+            elif self.external_monitor:
                 cmd.append("--window-position=2000,0")
             else:
                 cmd.append("--window-position=0,0")
@@ -172,6 +185,14 @@ class Browser:
                     )
                     if os.path.isfile(ico):
                         brand_windows_of_process(self.browser_process.pid, ico)
+                    if placement is not None:
+                        from pikaraoke.lib.win_window import keep_window_placement
+
+                        keep_window_placement(
+                            self.browser_process.pid,
+                            placement,
+                            lambda state: window_state.save(self.window_state_path, state),
+                        )
             except OSError as e:
                 logging.error(f"Failed to launch browser subprocess: {e}")
         else:
@@ -181,6 +202,25 @@ class Browser:
                 webbrowser.open(self.splash_url, new=1, autoraise=True)
             except webbrowser.Error as e:
                 logging.error(f"Error opening system browser: {e}")
+
+    def _opening_placement(self) -> "window_state.WindowState | None":
+        """Where the windowed splash opens: centred, or as it was left. Windows only."""
+        if not is_windows():
+            return None
+        try:
+            from pikaraoke.lib.win_window import work_areas
+
+            areas = work_areas()
+        except OSError as exc:
+            logging.debug(f"Could not read the screens, using the default placement: {exc}")
+            return None
+        if not areas:
+            return None
+        return window_state.choose(
+            window_state.load(self.window_state_path),
+            window_state.parse_size(self.window_size),
+            areas,
+        )
 
     def _quit_when_window_closes(self, process: subprocess.Popen) -> None:
         """Stop PiKaraoke once the user closes the splash window."""

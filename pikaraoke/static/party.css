@@ -342,9 +342,9 @@ html[data-theme="dark"] body:not(.is-splash-page) {
   margin-right: 0 !important;
 }
 
-/* Use clip instead of hidden so mobile native momentum scrolling stays GPU-accelerated */
+/* Auto, not hidden or clip: a wide list scrolls sideways when it does not fit. */
 .app-shell .box.app-main-box {
-  overflow-x: clip;
+  overflow-x: auto;
 }
 
 /* Mobile-First Queue Toolbar Card */

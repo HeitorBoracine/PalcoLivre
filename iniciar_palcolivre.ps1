@@ -66,6 +66,12 @@ if ($existingConns) {
     Start-Sleep -Milliseconds 800
 }
 
+# Mesma janela da versao instalada (normal, que maximiza e entra/sai da tela cheia com F11);
+# sem isso o navegador abre em modo quiosque, preso em tela cheia.
+if ($args -notcontains "--window-size" -and $args -notcontains "--headless" -and $args -notcontains "--hide-splash-screen") {
+    $args = @("--window-size", "1280,720") + $args
+}
+
 $PikaraokeExe = Join-Path $ProjectDir ".venv\Scripts\pikaraoke.exe"
 if (Test-Path $PikaraokeExe) {
     $exe = $PikaraokeExe

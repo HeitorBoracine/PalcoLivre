@@ -31,6 +31,7 @@
 </script>
 <script src="{{ url_for('static', filename='js/splash.js') }}"></script>
 {% endblock %} {% block body %}
+<script>document.body.classList.add("splash-booting");</script>
 <div id="top-container" class="overlay">
   <div
     id="now-playing"
@@ -247,9 +248,16 @@
   }
   html {
     overflow-y: hidden;
+    background-color: var(--bulma-black);
   }
   body {
     background-color: var(--bulma-black);
+    transition: opacity 1.6s ease; /* keep equal to SPLASH_FADE_MS */
+  }
+  /* Opening: everything stays invisible until splash.js has the QR code, logo, background
+     video and music ready, then the whole screen fades in as one. */
+  body.splash-booting {
+    opacity: 0;
   }
   #top-container,
   #ap-container,
@@ -376,7 +384,9 @@
     top: 40px;
     left: 20px;
     display: none;
-    overflow: hidden;
+    overflow: auto;
+    max-height: calc(100vh - 50px);
+    max-width: calc(100vw - 40px);
   }
   #menu-container iframe {
     width: 600px;

@@ -440,7 +440,16 @@ a.navbar-item.is-active {
   padding: 0.5rem 0;
   border-end-start-radius: var(--bulma-radius);
   border-end-end-radius: var(--bulma-radius);
-  overflow: hidden;
+  /* Scrolls, and shows a bar, only when the window is too small to show every item:
+     the panel stops above the bottom tab bar instead of running under it. */
+  max-height: calc(100dvh - 9rem);
+  overflow: auto;
+}
+
+/* Content wider or taller than a small window is reachable by scrolling, never cut off;
+   with room to spare no bar appears. */
+:root {
+  --bulma-body-overflow-x: auto;
 }
 
 /* The person item rides to the right of the bar, just left of the hamburger: its

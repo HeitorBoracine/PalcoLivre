@@ -138,3 +138,142 @@ def _set_app_id(hwnd: int, app_id: str) -> None:
     finally:
         ole32.CoTaskMemFree(ctypes.c_void_p(mem))
         release(store)
+
+
+# ----------------------------------------------------------------------
+# Placement: open where it was left, remember where it is left
+# ----------------------------------------------------------------------
+
+_MONITORINFO_PRIMARY = 1
+_WS_CAPTION = 0x00C00000
+
+
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", wintypes.RECT),
+        ("rcWork", wintypes.RECT),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
+
+def _make_dpi_aware() -> None:
+    """Report real pixels, so rectangles match what the screen draws at any scaling."""
+    try:
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except (AttributeError, OSError):
+        ctypes.windll.user32.SetProcessDPIAware()
+
+
+def _monitor_info(handle) -> _MonitorInfo:
+    info = _MonitorInfo()
+    info.cbSize = ctypes.sizeof(_MonitorInfo)
+    ctypes.windll.user32.GetMonitorInfoW(handle, ctypes.byref(info))
+    return info
+
+
+def work_areas() -> list[tuple[int, int, int, int]]:
+    """Usable area (left, top, width, height) of every screen, the primary one first."""
+    _make_dpi_aware()
+    user32 = ctypes.windll.user32
+    found: list[tuple[bool, tuple[int, int, int, int]]] = []
+    cb_type = ctypes.WINFUNCTYPE(
+        wintypes.BOOL, wintypes.HANDLE, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM
+    )
+
+    def cb(handle, _hdc, _rect, _lparam):
+        info = _monitor_info(handle)
+        w = info.rcWork
+        found.append(
+            (
+                bool(info.dwFlags & _MONITORINFO_PRIMARY),
+                (w.left, w.top, w.right - w.left, w.bottom - w.top),
+            )
+        )
+        return True
+
+    user32.EnumDisplayMonitors(None, None, cb_type(cb), 0)
+    found.sort(key=lambda item: not item[0])
+    return [area for _primary, area in found]
+
+
+def read_state(hwnd: int, previous):
+    """The window's current WindowState; `previous` supplies the normal size while it is not normal."""
+    from pikaraoke.lib.window_state import WindowState
+
+    user32 = ctypes.windll.user32
+    if user32.IsIconic(hwnd):
+        return None
+    rect = wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    monitor = _monitor_info(user32.MonitorFromWindow(hwnd, 2))  # MONITOR_DEFAULTTONEAREST
+    m = monitor.rcMonitor
+    covers = rect.left <= m.left and rect.top <= m.top and rect.right >= m.right and rect.bottom >= m.bottom
+    has_caption = user32.GetWindowLongW(hwnd, -16) & _WS_CAPTION == _WS_CAPTION  # GWL_STYLE
+    if covers and not has_caption:
+        mode = "fullscreen"
+    elif user32.IsZoomed(hwnd):
+        mode = "maximized"
+    else:
+        return WindowState(
+            rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, "normal"
+        )
+    if previous is None:
+        return None
+    return WindowState(previous.x, previous.y, previous.width, previous.height, mode)
+
+
+def _move_window(hwnd: int, state) -> None:
+    # SWP_NOZORDER | SWP_NOACTIVATE
+    ctypes.windll.user32.SetWindowPos(
+        hwnd, None, state.x, state.y, state.width, state.height, 0x0004 | 0x0010
+    )
+
+
+def keep_window_placement(pid: int, initial, on_change, timeout_s: float = 40.0) -> None:
+    """In the background: put `pid`'s window at `initial`, then report each new placement."""
+    if sys.platform != "win32":
+        return
+    threading.Thread(
+        target=_track_placement,
+        args=(pid, initial, on_change, timeout_s),
+        daemon=True,
+        name="window-placement",
+    ).start()
+
+
+def _track_placement(pid: int, initial, on_change, timeout_s: float) -> None:
+    try:
+        _make_dpi_aware()
+        deadline = time.monotonic() + timeout_s
+        hwnd = None
+        while time.monotonic() < deadline and hwnd is None:
+            windows = _top_windows_of(pid)
+            hwnd = windows[0] if windows else None
+            if hwnd is None:
+                time.sleep(0.005)
+        if hwnd is None:
+            return
+        # Chrome settles its own position while starting, so the saved one is applied
+        # repeatedly for a moment, then left to the user.
+        user32 = ctypes.windll.user32
+        settle_until = time.monotonic() + 1.5
+        if initial.mode == "maximized":
+            # --start-maximized is ignored by app windows: set the size it returns to,
+            # then maximize it.
+            _move_window(hwnd, initial)
+        while time.monotonic() < settle_until:
+            if initial.mode == "normal":
+                _move_window(hwnd, initial)
+            elif initial.mode == "maximized" and not user32.IsZoomed(hwnd):
+                user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE
+            time.sleep(0.03)
+        known = initial
+        while ctypes.windll.user32.IsWindow(hwnd):
+            current = read_state(hwnd, known)
+            if current is not None and current != known:
+                known = current
+                on_change(current)
+            time.sleep(0.5)
+    except Exception as exc:  # noqa: BLE001 - placement is a convenience only
+        logging.debug(f"Window placement tracking stopped: {exc}")

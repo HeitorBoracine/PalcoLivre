@@ -117,6 +117,7 @@ const testAutoplayCapability = async () => {
     // counts this probe against it for the rest of the session.
     releaseProbeVideo(testVideo);
     if (autoplayBlocked) {
+      revealSplash();
       $('#permissions-modal').addClass('is-active');
     } else {
       handleConfirmation();
@@ -125,13 +126,62 @@ const testAutoplayCapability = async () => {
     // Autoplay blocked
     console.log("Autoplay error thrown", e);
     releaseProbeVideo(testVideo);
+    revealSplash();
     $('#permissions-modal').addClass('is-active');
   }
 };
 
-const handleConfirmation = () => {
+// The screen opens hidden and is revealed once its pieces are ready, so the QR code,
+// logo, address, background video and music arrive together instead of one by one.
+const SPLASH_ENTRANCE_TIMEOUT_MS = 8000;
+// Music rises over the same time the screen fades in, so they read as one entrance.
+const SPLASH_FADE_MS = 1600;
+let splashAssetsReady = Promise.resolve();
+
+const isSplashBooting = () => document.body.classList.contains('splash-booting');
+
+const whenLoaded = (el, readyEvent, isReady) =>
+  new Promise((resolve) => {
+    if (isReady()) return resolve();
+    el.addEventListener(readyEvent, resolve, { once: true });
+    el.addEventListener('error', resolve, { once: true });
+  });
+
+const prepareSplashEntrance = async () => {
+  if (!isSplashBooting()) return;
+  const pending = [];
+  document.querySelectorAll('#qr-code img, #logo-container img').forEach((img) => {
+    pending.push(whenLoaded(img, 'load', () => img.complete));
+  });
+  if (document.fonts && document.fonts.ready) pending.push(document.fonts.ready);
+
+  if (!PikaraokeConfig.disableBgVideo && bgVideoChoices.length > 0) {
+    const bgVideo = getBackgroundVideoPlayer();
+    bgVideo.preload = 'auto';
+    bgVideo.setAttribute('src', getRandomBgVideo());
+    bgVideo.dataset.preloaded = 'true';
+    pending.push(whenLoaded(bgVideo, 'loadeddata', () => bgVideo.readyState >= 2));
+  }
+  if (!PikaraokeConfig.disableBgMusic && bg_playlist.length > 0) {
+    const audio = getBackgroundMusicPlayer();
+    audio.preload = 'auto';
+    audio.setAttribute('src', getNextBgMusicSong());
+    pending.push(whenLoaded(audio, 'canplaythrough', () => audio.readyState >= 3));
+  }
+  // A slow or missing piece must never keep the screen dark.
+  await Promise.race([
+    Promise.all(pending),
+    new Promise((resolve) => setTimeout(resolve, SPLASH_ENTRANCE_TIMEOUT_MS)),
+  ]);
+};
+
+const revealSplash = () => document.body.classList.remove('splash-booting');
+
+const handleConfirmation = async () => {
   $('#permissions-modal').removeClass('is-active');
+  await splashAssetsReady;
   autoplayConfirmed = true;
+  revealSplash();
   updateBackgroundMediaState(true);
   loadNowPlaying();
 };
@@ -214,7 +264,7 @@ const playBGMusic = async (play) => {
       if (audio.readyState <= 2) await audio.load();
       await audio.play().catch(e => console.log("Autoplay blocked (music)"));
     }
-    fadeVolume(audio, PikaraokeConfig.bgMusicVolume, 2000);
+    fadeVolume(audio, PikaraokeConfig.bgMusicVolume, SPLASH_FADE_MS);
   } else {
     if (audio) {
       fadeVolume(audio, 0, 2000, () => audio.pause());
@@ -235,7 +285,9 @@ const playBGVideo = async (play) => {
     // A fresh video per idle spell, looping until the next song starts. Some
     // backgrounds run ten seconds and are cut to loop, so swapping them out
     // while the splash is up reads as a fault.
-    bgVideo.setAttribute("src", getRandomBgVideo());
+    // The opening one was loaded while the screen was still hidden.
+    if (bgVideo.dataset.preloaded) delete bgVideo.dataset.preloaded;
+    else bgVideo.setAttribute("src", getRandomBgVideo());
     if (bgVideo.readyState <= 2) await bgVideo.load();
     bgVideo.play().catch(() => console.log("Autoplay blocked (video)"));
     bgVideoContainer.fadeIn(2000);
@@ -672,7 +724,7 @@ const setupVideoPlayer = () => {
 }
 
 const setupBackgroundMusicPlayer = () => {
-  $.get(withBasePath("/api/bg_playlist"), function (data) {
+  const playlistLoaded = $.get(withBasePath("/api/bg_playlist"), function (data) {
     if (data) bg_playlist = data;
   });
   const bgMusic = getBackgroundMusicPlayer();
@@ -681,6 +733,7 @@ const setupBackgroundMusicPlayer = () => {
     await bgMusic.load();
     await bgMusic.play();
   });
+  return playlistLoaded;
 }
 
 const handleUnsupportedBrowser = () => {
@@ -1092,12 +1145,15 @@ const applyUIScale = (scale) => {
 
 $(function () {
   // Setup various features and listeners
+  // Loading starts now, alongside the autoplay probe, so the reveal waits only for the slowest piece.
+  // The playlist comes first: the opening track is one of the things to preload.
+  const playlistLoaded = setupBackgroundMusicPlayer();
+  splashAssetsReady = Promise.resolve(playlistLoaded).catch(() => {}).then(prepareSplashEntrance);
   applyUIScale(effectiveUIScale());
   if (PikaraokeConfig.showSplashClock) startClock();
   setupScreensaver();
   setupOverlayMenus();
   setupVideoPlayer();
-  setupBackgroundMusicPlayer();
 
   // Handle browser compatibility
   handleUnsupportedBrowser();
