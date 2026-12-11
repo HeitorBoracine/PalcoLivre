@@ -55,15 +55,12 @@ Write-Host "  Dica: Se os celulares nao abrirem pelo Wi-Fi, libere as" -Foregrou
 Write-Host "  portas TCP 5555 e 5443 no Firewall do Windows." -ForegroundColor DarkGray
 Write-Host ""
 
-# Encerra qualquer instância anterior do Palco Livre que já esteja usando a porta 5555
-$existingConns = Get-NetTCPConnection -LocalPort 5555 -State Listen -ErrorAction SilentlyContinue
-if ($existingConns) {
-    $existingPids = $existingConns | Select-Object -ExpandProperty OwningProcess -Unique
-    foreach ($p in $existingPids) {
-        Write-Host "Encerrando instância anterior do Palco Livre (PID $p)..." -ForegroundColor DarkYellow
-        Stop-Process -Id $p -Force -ErrorAction SilentlyContinue
-    }
-    Start-Sleep -Milliseconds 800
+# Ja aberto e saudavel (servidor respondendo e janela na tela): nao mexe em nada.
+# Com qualquer defeito, encerra tudo do programa e abre do zero.
+. (Join-Path $ProjectDir "build_scripts\install\instance.ps1")
+if (Invoke-SingleInstance -Root $ProjectDir -DataDir (Join-Path $env:APPDATA "pikaraoke")) {
+    Write-Host "O Palco Livre ja esta aberto e funcionando." -ForegroundColor Green
+    exit 0
 }
 
 # Mesma janela da versao instalada (normal, que maximiza e entra/sai da tela cheia com F11);

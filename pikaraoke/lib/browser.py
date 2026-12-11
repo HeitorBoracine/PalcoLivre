@@ -9,6 +9,8 @@ import time
 import webbrowser
 from typing import TYPE_CHECKING
 
+import psutil
+
 from pikaraoke.lib import window_state
 from pikaraoke.lib.get_platform import (
     get_data_directory,
@@ -222,17 +224,37 @@ class Browser:
             areas,
         )
 
+    def _profile_in_use(self) -> bool:
+        """True while any browser process still runs on this app's own profile."""
+        needle = self.browser_profile_dir.lower()
+        for proc in psutil.process_iter(["cmdline"]):
+            try:
+                if any(needle in arg.lower() for arg in proc.info["cmdline"] or []):
+                    return True
+            except psutil.Error:
+                continue
+        return False
+
     def _quit_when_window_closes(self, process: subprocess.Popen) -> None:
-        """Stop PiKaraoke once the user closes the splash window."""
+        """Stop PiKaraoke once the user closes the splash window.
+
+        A browser that hands the window to an instance already running on the same
+        profile (left over from before an update, say) exits at once while the window
+        lives on in that instance; so the window counts as open until no process uses
+        the profile any more, not just until the one launched here ends.
+        """
         started = time.monotonic()
 
         def watch() -> None:
-            process.wait()
-            # A browser that hands the window to an already-running instance exits at
-            # once; that is not the user closing it.
-            if self.browser_process is process and time.monotonic() - started > 8:
+            while self.browser_process is process:
+                time.sleep(2)
+                if time.monotonic() - started < 8:
+                    continue
+                if process.poll() is None or self._profile_in_use():
+                    continue
                 logging.info("Splash window closed: exiting")
                 self.karaoke.stop()
+                return
 
         threading.Thread(target=watch, daemon=True, name="quit-on-close").start()
 

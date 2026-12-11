@@ -1,6 +1,6 @@
 [project]
 name = "pikaraoke"
-version = "1.0.8"
+version = "1.0.9"
 description = "Youtube-based Karaoke machine for Raspberry Pi, OSX, Windows, and Linux"
 authors = [{name = "Heitor Boracine"}, {name = "Vic Wong (PiKaraoke)"}]
 readme = "README.md"

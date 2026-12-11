@@ -9,11 +9,10 @@ $env:Path = (Join-Path $AppDir "tools\ffmpeg") + ";" + (Join-Path $AppDir "tools
 $Songs = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "PalcoLivre\musicas"
 if (-not (Test-Path $Songs)) { New-Item -ItemType Directory -Path $Songs -Force | Out-Null }
 
-# Ja esta aberto: so mostra a janela de novo, sem derrubar a festa em andamento.
-if (Get-NetTCPConnection -LocalPort 5555 -State Listen -ErrorAction SilentlyContinue) {
-    Start-Process "http://localhost:5555/splash"
-    exit 0
-}
+# Ja esta aberto e saudavel (servidor respondendo e janela na tela): nao mexe em nada.
+# Com qualquer defeito, encerra tudo do programa e abre do zero, sempre como janela propria.
+. (Join-Path $PSScriptRoot "instance.ps1")
+if (Invoke-SingleInstance -Root $AppDir -DataDir $dataDir) { exit 0 }
 
 Set-Location $AppDir
 $exe = Join-Path $AppDir ".venv\Scripts\pikaraoke.exe"
